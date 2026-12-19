@@ -55,7 +55,7 @@ function Settings() {
               <span className="li-body"><span className="li-title">Microphone</span><span className="li-sub">Only one device listens at a time</span></span>
             </div>
             <div className="list-item" style={{ display: "block" }}>
-              <Seg label="Microphone source" value={prefs.source} onChange={(v) => set({ source: v })} options={[{ v: "phone", l: "This phone" }, { v: "watch", l: "Galaxy Watch" }]} />
+              <Seg label="Microphone source" value={prefs.source} onChange={(v) => set({ source: v })} options={[{ v: "phone", l: "This phone" }, { v: "watch", l: "Wear OS watch" }]} />
             </div>
             <div className="list-item">
               <span className="li-body"><span className="li-title">Vibrate on this phone</span><span className="li-sub">Your watch always vibrates for cues</span></span>
@@ -86,7 +86,8 @@ function Settings() {
         </section>
 
         <div className="stack" style={{ marginTop: 24 }}>
-          <button className="btn btn-secondary" onClick={() => router.push("/onboarding")}>Run setup again</button>
+          <button className="btn btn-secondary" onClick={() => router.push("/welcome")}>Replay the NOOR tour</button>
+          <button className="btn btn-secondary" onClick={() => router.push("/onboarding?setup=1")}>Run setup again</button>
           <button className="btn btn-danger" onClick={() => setConfirm(true)}>Reset NOOR on this device</button>
         </div>
       </main>

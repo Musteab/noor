@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { OnboardGate } from "@/components/gate";
+import { SceneArt } from "@/components/guide";
 import { DemoBadge, EndButton, PairButton, StartPanel } from "@/components/session-bits";
 import { Icon, MicDock, Seg, StatusRow, Switch, TabBar, TopBar } from "@/components/ui";
 import { usePrefs } from "@/lib/prefs";
@@ -74,8 +75,7 @@ function Khutbah() {
               </div>
               {caps.length === 0 ? (
                 <div className="reader-ready" aria-live="polite">
-                  <span className="reader-emblem"><Icon name="caption" size={42} /></span>
-                  <p className="eyebrow">Live transcript</p>
+                  {s.audio?.status !== "listening" && s.status !== "ended" && <SceneArt scene="khutbah" />}
                   <h2>{s.mic === "on" || s.audio?.status === "listening" ? "Listening for the khatib" : "Ready to listen"}</h2>
                   <p>Speech appears here in real time, with English translation alongside it.</p>
                 </div>

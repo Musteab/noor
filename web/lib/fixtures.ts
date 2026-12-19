@@ -9,7 +9,7 @@ const CORPUS = "tanzil-uthmani-1.1";
 const EDITION = "The Meaning of the Glorious Quran (1930)";
 const TRANSLATOR = "M. M. Pickthall";
 
-const FATIHAH: [string, string][] = [
+export const FATIHAH: [string, string][] = [
   ["بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ", "In the name of Allah, the Beneficent, the Merciful."],
   ["الْحَمْدُ لِلَّهِ رَبِّ الْعَالَمِينَ", "Praise be to Allah, Lord of the Worlds,"],
   ["الرَّحْمَٰنِ الرَّحِيمِ", "The Beneficent, the Merciful."],
@@ -77,7 +77,7 @@ function taraweeh(): Step[] {
   ];
 }
 
-const SERMON: { ms: string; en: string }[] = [
+export const SERMON: { ms: string; en: string }[] = [
   { ms: "Sidang Jumaat yang dirahmati Allah, marilah kita bertakwa kepada Allah.", en: "Dear Friday congregation, may Allah have mercy on you, let us be mindful of Allah." },
   { ms: "Hari ini kita membincangkan nikmat masa dan bagaimana kita menggunakannya.", en: "Today we discuss the blessing of time and how we use it." },
   { ms: "Setiap detik yang berlalu tidak akan kembali semula.", en: "Every second that passes will never return." },
