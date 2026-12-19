@@ -1,0 +1,4 @@
+-r noor_ai/requirements.txt
+fastapi==0.168.3
+uvicorn[standard]==0.58.0
+aws-sdk-transcribe-streaming[awscrt]==0.15.0
