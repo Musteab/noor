@@ -19,7 +19,7 @@ function Taraweeh() {
   const s = useSession();
   const { prefs, set } = usePrefs();
   const [history, setHistory] = useState<QuranMatchPayload[]>([]);
-  const active = s.mode === "taraweeh" && s.sessionId;
+  const active = s.mode === "taraweeh" && s.sessionId && s.status !== "ended";
   const v = active ? s.verse : null;
 
   // Keep completed verses (with full word count) for the "earlier" list.
@@ -59,6 +59,7 @@ function Taraweeh() {
               {name?.ar && <span className="ar ar-lg" lang="ar" style={{ color: "var(--blue)" }}>{name.ar}</span>}
             </div>
             <StatusRow />
+            <MicDock compact />
             <div className="live-metrics" aria-label="Reading status">
               <div><span>Recent ayahs</span><strong>{history.length + (v ? 1 : 0)}</strong></div>
               <div><span>Reading</span><strong>{reading === "both" ? "Arabic + EN" : reading === "ar" ? "Arabic" : "English"}</strong></div>
@@ -117,7 +118,6 @@ function Taraweeh() {
               )}
             </section>
 
-            <MicDock />
 
             {!history.length && <section className="section"><div className="section-title"><h2>Reading history</h2></div><div className="card row"><span className="icon-tile"><Icon name="book" /></span><div className="li-body"><span className="li-title">Ayahs you have followed</span><span className="li-sub">Verified verses are collected here as the session progresses.</span></div></div></section>}
 

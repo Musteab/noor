@@ -43,6 +43,7 @@ function Khutbah() {
           <>
             <h1>{s.status === "ended" ? "Khutbah ended" : "Live captions"}</h1>
             <StatusRow />
+            {s.status !== "ended" && <MicDock compact />}
             <div className="live-metrics" aria-label="Khutbah progress">
               <div><span>Captions</span><strong>{completed}</strong></div>
               <div><span>English</span><strong>{translated}</strong></div>
@@ -92,7 +93,6 @@ function Khutbah() {
               )}
             </section>
 
-            {s.status !== "ended" && <MicDock />}
             {s.status !== "ended" && <section className="section"><div className="section-title"><h2>After the khutbah</h2></div><div className="card row"><span className="icon-tile"><Icon name="spark" /></span><div className="li-body"><span className="li-title">Your sermon summary</span><span className="li-sub">Key lessons and source captions, available when you end the session.</span></div></div></section>}
             <div className="stack" style={{ marginTop: 24 }}>
               <EndButton label="End khutbah and summarise" after={() => router.push("/khutbah/summary")} />
