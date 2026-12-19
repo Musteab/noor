@@ -85,6 +85,8 @@ Resources:
           Environment:
             - Name: AWS_REGION
               Value: !Ref AWS::Region
+            - Name: AWS_DEFAULT_REGION
+              Value: !Ref AWS::Region
             - Name: BEDROCK_MODEL_ID
               Value: !Ref BedrockModelId
             - Name: WEB_ORIGIN

@@ -1,11 +1,11 @@
 # NOOR AWS infrastructure
 
-Proposed AWS CDK / CloudFormation deployment for the application. No cloud resources have been provisioned yet.
+CloudFormation deployment for NOOR. The sandbox foundation and HTTPS edge stacks have been provisioned in Singapore. The backend service requires a built image.
 
 | Layer | AWS resource |
 | --- | --- |
 | Phone web app | Amplify Hosting |
-| API ingress and TLS | Application Load Balancer and ACM |
+| API ingress and TLS | CloudFront, Application Load Balancer |
 | Container registry | Amazon ECR |
 | Session and audio processing | ECS on Fargate |
 | Realtime speech | Amazon Transcribe Streaming |
@@ -35,3 +35,15 @@ A live Bedrock Converse check succeeded with `global.anthropic.claude-haiku-4-5-
 - `service.yaml`: deploy a built Linux/amd64 backend image on port 8000 with `/health`, one Fargate task and separate AWS execution/application IAM roles.
 
 The backend team must provide a Dockerfile, a working health endpoint and the final environment variable names. Adjust the task definition if the actual backend interface differs.
+
+## Deploy a backend build
+
+After the backend Dockerfile and the HTTPS frontend origin are available:
+
+```bash
+./infra/deploy-backend.sh /path/to/noor/backend https://your-amplify-origin
+```
+
+The script builds and pushes a Linux/amd64 image under a unique tag, obtains the existing foundation stack outputs, creates or updates the Fargate service and checks the public health endpoint. It uses AWS SSO credentials through the selected profile and ECR password-stdin. Run it with an active Docker daemon. The current API edge is `https://dojop9o5y6m1a.cloudfront.net`; the deployed frontend must configure this URL as its API base and the corresponding `wss://` URL for WebSockets.
+
+For the speech service, `transcribe.ap-southeast-1.api.aws` responded to an authenticated listing and `transcribestreaming.ap-southeast-1.api.aws` responds from the development machine. The default Transcribe hostname timed out on the local network; test the actual streaming SDK from the deployment network before the demo.
