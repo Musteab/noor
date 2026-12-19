@@ -4,6 +4,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useReducer,
 import type {
   CaptionFinalPayload,
   CaptionPartialPayload,
+  InputLanguage,
   KhutbahSummaryPayload,
   Mode,
   NoorEvent,
@@ -56,6 +57,7 @@ export interface SessionState {
   translations: Record<string, QuranTranslationPayload>;
   quranStatus: QuranStatusPayload | null;
   surahHint: number | null;
+  inputLanguage: InputLanguage;
   captions: Caption[];
   summary: KhutbahSummaryPayload | null;
   summaryStatus: "generating" | "ready" | "failed" | null;
@@ -79,6 +81,7 @@ const initial: SessionState = {
   translations: {},
   quranStatus: null,
   surahHint: null,
+  inputLanguage: "auto",
   captions: [],
   summary: null,
   summaryStatus: null,
@@ -118,10 +121,14 @@ function reduce(state: SessionState, a: Action): SessionState {
         case "session.state": {
           const p = e.payload;
           const restarted = s.mode === "taraweeh" && s.audio && p.source_epoch !== s.sourceEpoch;
+          // A mic handoff never finalizes the old source's live line; keep finals only.
+          const handoff = s.mode === "khutbah" && p.source_epoch !== s.sourceEpoch;
           return {
             ...s, status: p.status, activeSource: p.active_source, sourceEpoch: p.source_epoch,
             surahHint: p.surah_hint ?? null,
+            inputLanguage: p.input_language ?? s.inputLanguage,
             ...(restarted ? { captions: [], quranStatus: null } : {}),
+            ...(handoff ? { captions: s.captions.filter((c) => c.final) } : {}),
           };
         }
         case "audio.state":
@@ -156,8 +163,11 @@ function reduce(state: SessionState, a: Action): SessionState {
           const caps = s.captions.map((c) => (c.id === e.payload.segment_id ? { ...c, translation: e.payload.text } : c));
           return { ...s, captions: caps };
         }
-        case "khutbah.summary":
-          return { ...s, summary: e.payload, summaryStatus: "ready" };
+        case "khutbah.summary": {
+          const points = Array.isArray(e.payload.key_points) ? e.payload.key_points : [];
+          const key_points = points.map((k) => ({ text: k.text, segment_ids: k.segment_ids ?? k.source_segment_ids ?? [] }));
+          return { ...s, summary: { ...e.payload, key_points }, summaryStatus: "ready" };
+        }
         case "khutbah.summary_status":
           return { ...s, summaryStatus: e.payload.status };
       }
@@ -175,6 +185,7 @@ interface Ctx extends SessionState {
   start: (mode: Mode) => Promise<void>;
   join: (pairingCode: string) => Promise<Mode>;
   preferSurah: (surah: number | null) => Promise<void>;
+  setInputLanguage: (language: InputLanguage) => Promise<void>;
   end: () => Promise<void>;
   leave: () => void;
   startMic: () => Promise<void>;
@@ -441,6 +452,23 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     if (!response.ok) throw new Error("Could not update surah");
   }, []);
 
+  // Changes what the khatib is recognized as. The transcript and caption display stay as they are.
+  const setInputLanguage = useCallback(async (language: InputLanguage) => {
+    const session = sessionRef.current;
+    if (session?.mode !== "khutbah") throw new Error("No active khutbah");
+    if (NOOR_MODE === "fixture") {
+      emit("session.state", { mode: "khutbah", status: "active", active_source: deviceId.current, source_epoch: 1, target_language: "en", input_language: language });
+      return;
+    }
+    if (!tokenRef.current) throw new Error("No active khutbah");
+    const response = await fetch(`${API_URL}/sessions/${session.id}/input-language`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${tokenRef.current}` },
+      body: JSON.stringify({ input_language: language }),
+    });
+    if (!response.ok) throw new Error("Could not change the speech language");
+  }, [emit]);
+
   const startMic = useCallback(async () => {
     if (typeof window === "undefined") return;
     if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia || typeof AudioWorkletNode === "undefined") {
@@ -557,8 +585,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => () => clearTimers(), []);
 
   const value = useMemo<Ctx>(
-    () => ({ ...state, isDemo: NOOR_MODE === "fixture", watchSaved, forgetWatch, mic, level, start, join, preferSurah, end, leave, startMic, stopMic, replayDemo }),
-    [state, watchSaved, forgetWatch, mic, level, start, join, preferSurah, end, leave, startMic, stopMic, replayDemo],
+    () => ({ ...state, isDemo: NOOR_MODE === "fixture", watchSaved, forgetWatch, mic, level, start, join, preferSurah, setInputLanguage, end, leave, startMic, stopMic, replayDemo }),
+    [state, watchSaved, forgetWatch, mic, level, start, join, preferSurah, setInputLanguage, end, leave, startMic, stopMic, replayDemo],
   );
   return <SessionCtx.Provider value={value}>{children}</SessionCtx.Provider>;
 }

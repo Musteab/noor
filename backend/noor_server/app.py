@@ -22,12 +22,14 @@ from pydantic import BaseModel, Field
 from noor_ai import KhutbahAIError, summarize_transcript, translate_segment
 from noor_recognition import PrayerCueDetector, QuranMatcher, default_index
 
-from .speech import transcribe
+from .speech import KHUTBAH_LANGUAGES, transcribe
 
 log = logging.getLogger("noor_server")
 Mode = Literal["prayer", "taraweeh", "khutbah"]
 TargetLanguage = Literal["en", "ms", "ar", "original"]
 Language = Literal["ar-SA", "ar-AE", "ms-MY", "en-US", "en-GB"]
+# Khutbah input: automatic Malay/Arabic identification or an explicit override.
+InputLanguage = Literal["auto", "ms-MY", "ar-SA"]
 PAIR_TTL = 600
 SESSION_TTL = 3 * 3600
 MAX_SESSIONS = int(os.getenv("NOOR_MAX_SESSIONS", "50"))
@@ -60,6 +62,7 @@ class CreateSession(BaseModel):
     device_type: Literal["phone", "watch", "web"] = "phone"
     language: Language | None = None
     target_language: TargetLanguage = "en"
+    input_language: InputLanguage | None = None
     remember_prayer: bool = False
     prayer_link: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
 
@@ -73,6 +76,10 @@ class PairSession(BaseModel):
 
 class SourceSelection(BaseModel):
     device_id: str = Field(min_length=1, max_length=128)
+
+
+class InputLanguageSelection(BaseModel):
+    input_language: InputLanguage
 
 
 class SurahSelection(BaseModel):
@@ -94,6 +101,8 @@ class AudioSource:
     device_id: str
     epoch: int
     stop: asyncio.Event = field(default_factory=asyncio.Event)
+    # Set to close the current Transcribe stream and reopen it with new language settings.
+    restart: asyncio.Event = field(default_factory=asyncio.Event)
     done: asyncio.Event = field(default_factory=asyncio.Event)
 
 
@@ -126,6 +135,15 @@ class Session:
     pending_link: str | None = field(default=None, repr=False)
     link_issued: bool = False
     prayer_route: str | None = field(default=None, repr=False)
+    input_language: str = "auto"
+    audio_ms: int = 0  # khutbah clock across language restarts and mic handoffs
+
+    def recognition(self) -> dict:
+        if self.mode != "khutbah":
+            return {"language": self.language}
+        if self.input_language == "auto":
+            return {"language": None, "language_options": KHUTBAH_LANGUAGES, "preferred_language": "ms-MY"}
+        return {"language": self.input_language}
 
     def state(self) -> dict:
         return {
@@ -133,6 +151,7 @@ class Session:
             "active_source": self.active_source, "source_epoch": self.source_epoch,
             "target_language": self.target_language,
             "surah_hint": self.surah_hint,
+            **({"input_language": self.input_language} if self.mode == "khutbah" else {}),
         }
 
     def add_device(self, device_id: str | None, device_type: str) -> tuple[str, str]:
@@ -270,6 +289,9 @@ async def create_session(body: CreateSession):
     if body.mode in {"prayer", "taraweeh"} and language not in {"ar-SA", "ar-AE"}:
         raise HTTPException(422, "Prayer and Taraweeh require Arabic recognition")
     session = Session(body.mode, language, body.target_language, code)
+    if body.mode == "khutbah":
+        explicit = body.language if body.language in KHUTBAH_LANGUAGES else None
+        session.input_language = body.input_language or explicit or "auto"
     device_id, token = session.add_device(body.device_id, body.device_type)
     if body.remember_prayer:
         session.link_owner = device_id
@@ -356,6 +378,23 @@ async def select_surah(session_id: str, body: SurahSelection, authorization: str
         for event in session.quran.prefer_surah(body.surah):
             session.publish_unlocked(event["type"], event["payload"])
         return session.state()
+
+
+@app.post("/sessions/{session_id}/input-language")
+async def select_input_language(session_id: str, body: InputLanguageSelection,
+                                authorization: str | None = Header(None)):
+    """Switch khutbah speech recognition without ending the session or clearing captions."""
+    session = get_session(session_id)
+    authenticate(session, authorization)
+    async with session.lock:
+        if session.status != "active" or session.mode != "khutbah":
+            raise HTTPException(409, "An active khutbah session is required")
+        if session.input_language != body.input_language:
+            session.input_language = body.input_language
+            if session.audio and not session.audio.stop.is_set():
+                session.audio.restart.set()
+            session.publish_unlocked("session.state", session.state())
+    return session.state()
 
 
 @app.post("/sessions/{session_id}/source")
@@ -461,7 +500,7 @@ async def demo_segment(session_id: str, body: DemoSegment, authorization: str | 
         raise HTTPException(422, "end_ms must be at or after start_ms")
     segment = body.model_dump()
     segment["segment_id"] = body.segment_id or f"demo-{secrets.token_hex(6)}"
-    segment["language"] = body.language or session.language
+    segment["language"] = body.language or session.recognition()["language"] or session.language
     await process_segment(session, segment, session.source_epoch, demo=True)
     return {"accepted": True}
 
@@ -659,7 +698,16 @@ async def audio(ws: WebSocket, session_id: str):
                 "device_id": device, "source_epoch": source.epoch, "status": "listening",
             })
 
-        async def frames():
+        queue: asyncio.Queue[bytes] = asyncio.Queue(maxsize=300)  # 30 s of 100 ms frames
+        ended = asyncio.Event()
+
+        async def pump():
+            try:
+                await read_frames()
+            finally:
+                ended.set()
+
+        async def read_frames():
             global audio_seconds
             nonlocal disconnected
             start_time = time.monotonic()
@@ -691,7 +739,9 @@ async def audio(ws: WebSocket, session_id: str):
                             return
                         audio_seconds += seconds
                         local_seconds += seconds
-                        yield data
+                        if queue.full():  # never block the socket on a stalled stream
+                            queue.get_nowait()
+                        queue.put_nowait(data)
                     else:
                         text = (message.get("text") or "").strip()
                         if text == "stop":
@@ -706,8 +756,42 @@ async def audio(ws: WebSocket, session_id: str):
                             task.cancel()
                     await asyncio.gather(incoming, stopping, return_exceptions=True)
 
-        async for segment in transcribe(frames(), session.language, source.epoch, fast_cues=session.mode == "prayer"):
-            await process_segment(session, segment, source.epoch)
+        async def stream_frames(restart: asyncio.Event):
+            while not restart.is_set() and not (ended.is_set() and queue.empty()):
+                getter = asyncio.create_task(queue.get())
+                others = {asyncio.create_task(restart.wait()), asyncio.create_task(ended.wait())}
+                done, _ = await asyncio.wait({getter, *others}, return_when=asyncio.FIRST_COMPLETED)
+                for task in (getter, *others):
+                    if not task.done():
+                        task.cancel()
+                await asyncio.gather(*others, return_exceptions=True)
+                if getter in done and not getter.cancelled():
+                    chunk = getter.result()
+                    session.audio_ms += len(chunk) // 32
+                    yield chunk
+
+        reader = asyncio.create_task(pump())
+        try:
+            while True:
+                # Each pass is one Transcribe stream. A language switch closes it,
+                # flushes its finals and reopens on the same microphone socket.
+                source.restart.clear()
+                options = session.recognition()
+                offset = session.audio_ms if session.mode == "khutbah" else 0
+                async for segment in transcribe(
+                    stream_frames(source.restart), options.pop("language"), source.epoch,
+                    fast_cues=session.mode == "prayer", offset_ms=offset, **options,
+                ):
+                    await process_segment(session, segment, source.epoch)
+                if not source.restart.is_set() or source.stop.is_set():
+                    break
+            if not reader.done():
+                source.stop.set()
+            await reader
+        finally:
+            if not reader.done():
+                reader.cancel()
+            await asyncio.gather(reader, return_exceptions=True)
     except WebSocketDisconnect:
         disconnected = True
     except TimeoutError:
