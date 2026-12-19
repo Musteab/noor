@@ -18,7 +18,7 @@ function Prayer() {
     const i = window.setInterval(() => setNow(Date.now()), 500);
     return () => window.clearInterval(i);
   }, []);
-  const active = s.mode === "prayer" && s.sessionId;
+  const active = s.mode === "prayer" && s.sessionId && s.status === "active";
   const cue = active ? s.cue : null;
   const fresh = cue && Date.parse(cue.expires_at) > now;
 
@@ -33,6 +33,7 @@ function Prayer() {
         ) : (
           <>
             <StatusRow />
+            {!s.isDemo && s.watchSaved && <p className="muted" role="status">Watch saved. Keep Auto-join on in NOOR on your watch.</p>}
             <section className={`cue-card ${fresh ? "fresh" : ""}`} style={{ marginTop: 26 }} aria-live="assertive" aria-atomic="true" key={cue?.id ?? "none"}>
               <span className="blob-badge" aria-hidden="true"><Icon name="vibrate" size={24} /></span>
               {cue ? (

@@ -9,6 +9,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
@@ -23,6 +24,9 @@ import java.io.IOException
 
 class MainActivity : ComponentActivity() {
     private val store by lazy { CredentialStore(this) }
+    private val link by lazy { PrayerLink(this) }
+    private var paired by mutableStateOf(false)
+    private var autoJoin by mutableStateOf(false)
     private var saved by mutableStateOf<Credentials?>(null)
     private var busy by mutableStateOf(false)
     private var afterPermission: () -> Unit = {}
@@ -40,8 +44,11 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        refreshLink()
+        if (autoJoin && !live.value.running) startForegroundService(ListeningService.intent(this, ListeningService.WAIT))
         setContent {
             val state by live.collectAsStateWithLifecycle()
+            var longPulses by remember { mutableStateOf(longCuePulses) }
             NoorTheme {
                 if (state.running) {
                     LiveScreen(
@@ -55,14 +62,43 @@ class MainActivity : ComponentActivity() {
                         onStart = { mode -> withPermission { join { SessionApi.create(mode) } } },
                         onResume = { withPermission { startSession(false) } },
                         onPair = { withPermission { askPairingCode() } },
-                        onPreview = { vibrate(this, it) },
+                        paired = paired, autoJoin = autoJoin, connected = state.connected,
+                        onToggleAuto = {
+                            link.enable(!autoJoin)
+                            refreshLink()
+                            if (autoJoin) startForegroundService(ListeningService.intent(this, ListeningService.WAIT))
+                            else stopService(ListeningService.intent(this, ListeningService.STOP))
+                        },
+                        onForget = {
+                            link.forget()
+                            refreshLink()
+                            stopService(ListeningService.intent(this, ListeningService.STOP))
+                        },
+                        longPulses = longPulses,
+                        onTogglePulses = {
+                            longPulses = !longPulses
+                            longCuePulses = longPulses
+                        },
+                        onPreview = { vibrate(this, it, longPulses) },
                         onDemo = { startSession(true) },
                     )
                 }
             }
         }
         // The service clears the credential when a session expires, so re-read it whenever a session stops.
-        lifecycleScope.launch { live.collect { if (!it.running) saved = store.load() } }
+        lifecycleScope.launch {
+            live.collect {
+                if (!it.running) {
+                    saved = store.load()
+                    refreshLink()
+                }
+            }
+        }
+    }
+
+    private fun refreshLink() {
+        paired = link.key != null
+        autoJoin = link.enabled
     }
 
     private fun withPermission(then: () -> Unit) {
@@ -85,7 +121,9 @@ class MainActivity : ComponentActivity() {
         show(null)
         lifecycleScope.launch {
             try {
-                store.save(withContext(Dispatchers.IO) { request() })
+                val session = withContext(Dispatchers.IO) { request() }
+                link.remember(session.sessionId, session.prayerLink)
+                store.save(session)
                 // Android only lets a visible app start microphone capture.
                 lifecycle.withResumed { startSession(false) }
             } catch (e: IOException) {

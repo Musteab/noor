@@ -69,7 +69,10 @@ export function PairButton() {
           <div className="card" style={{ padding: 18 }}>
             <span className="code" aria-label={`Pairing code ${s.pairingCode?.split("").join(" ")}`}>{s.pairingCode}</span>
           </div>
-          <p className="muted">Microphone: {prefs.source === "watch" ? "your watch will listen" : "this phone listens, your watch vibrates"}</p>
+          {!s.isDemo && <p className="muted">{s.watchSaved
+            ? "Watch saved for Prayer. To replace it, forget it in Settings and start a new session."
+            : "Pair once to send future Prayer cues to this watch from this browser. You can forget it in Settings."}</p>}
+          <p className="muted">{prefs.source === "watch" ? "Use the microphone button on your watch to switch." : "This phone listens and your watch vibrates."}</p>
           <button className="btn btn-primary" onClick={() => setOpen(false)}>Done</button>
         </div>
       </Sheet>
@@ -115,7 +118,7 @@ export function JoinWatchSession() {
         <form className="stack" onSubmit={submit} style={{ textAlign: "center" }}>
           <span className="icon-tile" style={{ margin: "0 auto" }}><Icon name="watch" /></span>
           <h2 style={{ fontSize: "1.25rem" }}>Join your watch session</h2>
-          <p className="sub">Your watch shows a 6-digit code while it listens.</p>
+          <p className="sub">Enter the code on your watch. This browser will remember it for future Prayer cues.</p>
           <label className="field" style={{ textAlign: "left" }}>
             <span className="label">Code</span>
             <input

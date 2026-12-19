@@ -16,6 +16,16 @@ An explicit `audio.start` claims the microphone and stops an earlier source befo
 
 Staging base: `https://dojop9o5y6m1a.cloudfront.net`; WebSocket base: `wss://dojop9o5y6m1a.cloudfront.net`. `GET /health` returns a health response once deployed. A fresh event connection supplies retained captions and Quran/summary state, followed by the current session and microphone state; it never replays historical prayer cues.
 
+## Remembered Prayer watch
+
+Both clients send `remember_prayer: true` during initial creation and manual pairing. The first matching phone/watch pair gets separate values. The joiner gets `prayer_link` in its authenticated pairing response. The creator receives a private `{"type":"watch.link","session_id":"…","prayer_link":"…"}` control message on its event socket during the pairing window. This control message is outside the event sequence and never enters shared history. Older clients can still pair for one session.
+
+The browser saves a routing address scoped to the API origin. Only new phone-created Prayer sessions include that address as `prayer_link` in `POST /sessions`. The watch stores a separate random receiver key in private preferences and connects to `WSS /ws/watch/prayer` using an Authorization bearer header. Keep both values private. Neither value authorizes a session API call or audio upload.
+
+The watch socket sends `watch.idle` or a current state snapshot on connection. It forwards only `session.state`, `audio.state` and fresh `prayer.cue` events. Snapshots contain `type`, `session_id` and `payload` without history. A newer Prayer session for the same route replaces the older one. An ending session returns the watch to standby. Forgetting in the browser omits the route from future sessions. End an existing session separately.
+
+Both sides retain their link through a backend restart. Live routing shares the existing single-worker session model. Multiple API workers would need shared routing and pub/sub.
+
 ## Event envelope
 
 ```json

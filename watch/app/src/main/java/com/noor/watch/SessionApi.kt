@@ -18,6 +18,7 @@ data class Credentials(
     val mode: String,
     val pairingCode: String,
     val pairingExpiresAt: Long,
+    val prayerLink: String = "",
 )
 
 val http: OkHttpClient = OkHttpClient.Builder()
@@ -40,6 +41,11 @@ object SessionApi {
         .header("Authorization", "Bearer ${c.token}")
         .build()
 
+    fun prayerSocket(key: String): Request = Request.Builder()
+        .url("${BuildConfig.BASE_URL}/ws/watch/prayer")
+        .header("Authorization", "Bearer $key")
+        .build()
+
     fun audioStart(c: Credentials): String = JSONObject()
         .put("type", "audio.start").put("device_id", c.deviceId)
         .put("sample_rate", 16000).put("channels", 1).put("encoding", "pcm_s16le").toString()
@@ -47,7 +53,7 @@ object SessionApi {
     const val AUDIO_STOP = """{"type":"audio.stop"}"""
 
     private fun post(path: String, body: JSONObject): Credentials {
-        body.put("device_type", "watch")
+        body.put("device_type", "watch").put("remember_prayer", true)
         val request = Request.Builder().url(BuildConfig.BASE_URL + path)
             .post(body.toString().toRequestBody("application/json".toMediaType())).build()
         return http.newCall(request).execute().use { response ->
@@ -61,9 +67,26 @@ object SessionApi {
                 mode = json.getString("mode"),
                 pairingCode = json.text("pairing_code"),
                 pairingExpiresAt = System.currentTimeMillis() + json.optLong("pairing_expires_in") * 1000,
+                prayerLink = json.text("prayer_link"),
             )
         }
     }
+}
+
+/** Independent of short-lived microphone/session credentials. Never backed up. */
+class PrayerLink(context: Context) {
+    private val prefs = context.getSharedPreferences("prayer_link", Context.MODE_PRIVATE)
+    val key get() = prefs.getString("key", null)
+    val enabled get() = key != null && prefs.getBoolean("enabled", false)
+
+    fun remember(sessionId: String, receiver: String) {
+        if (!Regex("[A-Za-z0-9_-]{43}").matches(receiver) || prefs.getString("last", null) == sessionId) return
+        prefs.edit().putString("key", receiver).putString("last", sessionId).putBoolean("enabled", true).apply()
+    }
+
+    fun enable(value: Boolean) = prefs.edit().putBoolean("enabled", value).apply()
+    // Reconnecting to the same session cannot silently undo Forget.
+    fun forget() = prefs.edit().remove("key").remove("enabled").apply()
 }
 
 /** App-private storage, excluded from backup. The token is only valid for one session. */

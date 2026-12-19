@@ -50,10 +50,17 @@ class ProtocolTest {
     }
 
     @Test
-    fun hapticsMatchIssue() {
-        assertArrayEquals(longArrayOf(0, 300), Cue.TAKBIR.timings)
-        assertArrayEquals(longArrayOf(0, 150, 120, 150), Cue.SAMI.timings)
-        assertArrayEquals(longArrayOf(0, 600, 120, 150), Cue.TASLIM.timings)
+    fun originalPulsesMatchIssue() {
+        assertArrayEquals(longArrayOf(0, 300), Cue.TAKBIR.pattern(false))
+        assertArrayEquals(longArrayOf(0, 150, 120, 150), Cue.SAMI.pattern(false))
+        assertArrayEquals(longArrayOf(0, 600, 120, 150), Cue.TASLIM.pattern(false))
+    }
+
+    @Test
+    fun longPulsesRetainTheThreeDistinctRhythms() {
+        assertArrayEquals(longArrayOf(0, 650), Cue.TAKBIR.pattern(true))
+        assertArrayEquals(longArrayOf(0, 350, 220, 350), Cue.SAMI.pattern(true))
+        assertArrayEquals(longArrayOf(0, 900, 220, 350), Cue.TASLIM.pattern(true))
     }
 
     @Test

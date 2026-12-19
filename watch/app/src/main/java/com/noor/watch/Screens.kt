@@ -101,6 +101,13 @@ fun HomeScreen(
     onStart: (String) -> Unit,
     onResume: () -> Unit,
     onPair: () -> Unit,
+    paired: Boolean,
+    autoJoin: Boolean,
+    connected: Boolean,
+    onToggleAuto: () -> Unit,
+    onForget: () -> Unit,
+    longPulses: Boolean,
+    onTogglePulses: () -> Unit,
     onPreview: (Cue) -> Unit,
     onDemo: () -> Unit,
 ) {
@@ -124,11 +131,28 @@ fun HomeScreen(
             }
             if (canResume) item { Choice("Resume session", "Use the saved pairing", !busy, onResume) }
             item { Choice("Join phone session", "Enter the 6-digit code", !busy, onPair) }
+            if (paired) item {
+                Choice(
+                    if (autoJoin) "Auto-join on" else "Auto-join off",
+                    when {
+                        !autoJoin -> "Tap to follow Prayer"
+                        connected -> "Ready for Prayer"
+                        else -> "Connecting to NOOR"
+                    }, !busy, onToggleAuto,
+                )
+            }
+            item {
+                Choice(
+                    if (longPulses) "Vibration: Long" else "Vibration: Original",
+                    "Tap to change", !busy, onTogglePulses,
+                )
+            }
             item { Note("Feel each cue", Ink3) }
             Cue.entries.forEach { cue ->
                 item { Choice(cue.spoken, cue.english) { onPreview(cue) } }
             }
             item { Choice("Play demo", "Sample cues, no microphone", !busy, onDemo) }
+            if (paired) item { Choice("Forget phone", "Stop automatic cues", !busy, onForget) }
         }
     }
 }
@@ -179,7 +203,7 @@ private fun LiveContent(state: LiveState, onToggleMic: () -> Unit, onStop: () ->
             Modifier.align(Alignment.BottomCenter).padding(bottom = 20.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (!state.demo) RoundButton(
+            if (!state.demo && !state.automatic) RoundButton(
                 if (state.watchMic) R.drawable.ic_mic else R.drawable.ic_phone,
                 if (state.watchMic) "Watch microphone selected. Switch to phone" else "Phone microphone selected. Switch to watch",
                 if (state.watchMic) Blue else Ink, onToggleMic,
@@ -202,6 +226,7 @@ private fun Status(state: LiveState, modifier: Modifier) {
     val pill = when {
         state.demo -> demoPill
         !state.connected -> Pill("Disconnected", Err, ErrBg, ErrBg)
+        state.automatic -> Pill(if (state.phoneListening) "Phone listening" else "Auto-joined", Blue, Blue50, Blue100)
         state.capturing -> Pill("Listening", Blue, Blue50, Blue100)
         state.watchMic -> Pill("Mic not sending", Err, ErrBg, ErrBg)
         state.phoneListening -> Pill("Phone listening", Blue, Blue50, Blue100)
@@ -261,9 +286,10 @@ private fun Waiting(state: LiveState) = Column(
 @Composable
 private fun CueRing(state: LiveState) {
     val progress = remember { Animatable(0f) }
-    LaunchedEffect(state.cue?.id) {
+    val timings = remember(state.cue?.cue, state.longPulses) { state.cue?.cue?.pattern(state.longPulses) }
+    LaunchedEffect(state.cue?.id, timings) {
         progress.snapTo(0f)
-        state.cue?.let { progress.animateTo(1f, tween(it.cue.timings.sum().toInt(), easing = LinearEasing)) }
+        timings?.let { progress.animateTo(1f, tween(it.sum().toInt(), easing = LinearEasing)) }
     }
     val breath = if (state.capturing && state.cue == null) {
         rememberInfiniteTransition(label = "breath")
@@ -272,7 +298,6 @@ private fun CueRing(state: LiveState) {
         0.25f
     }
     Canvas(Modifier.fillMaxSize().padding(6.dp).clearAndSetSemantics {}) {
-        val timings = state.cue?.cue?.timings
         if (timings == null) {
             ringArc(-90f, 360f, Blue.copy(alpha = breath), 3.dp.toPx())
         } else {
