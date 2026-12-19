@@ -1,0 +1,3 @@
+# Runtime (Python 3.10+). Converse toolChoice and global inference profiles need a recent boto3.
+boto3>=1.35.0,<2
+botocore>=1.35.0,<2
