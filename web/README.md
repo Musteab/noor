@@ -1,15 +1,47 @@
 # NOOR phone experience
 
-Mobile-first Next.js / TypeScript app for a worshipper's personal session, hosted on AWS Amplify.
+Phone-first Next.js / TypeScript app for a worshipper's personal session. Prayer cues, live Taraweeh reading and khutbah captions, all driven by the shared [real-time event contract](../docs/realtime-events.md).
 
-## Product flows
+## Run it
 
-- Start or join a personal session, pair a watch and choose the active microphone source.
-- Prayer: read live detected Arabic cues with their English meanings and preview vibration patterns.
-- Taraweeh: follow the imam's recitation through verified Arabic Quran text, surah and ayah identification, spoken progress and synchronized English translation. Offer Arabic, English and bilingual reading options. Watch haptics operate simultaneously.
-- Khutbah: follow Arabic or Malay speech with live English captions, then review the generated English summary and open its referenced transcript sections. Original-language captions remain available.
-- Control recording, language preferences, session end and optional transcript retention.
+```bash
+cd web
+npm install
+cp .env.example .env.local   # fixture mode by default
+npm run dev                   # http://localhost:3000, also on your LAN
+```
 
-Phone mic capture requires a secure browser context and explicit activation. Support watch capture while the phone is displaying results. Detailed screen design will follow the team's visual references.
+The phone microphone needs a secure context. On a real phone either open the deployed HTTPS URL, or use `npx next dev -H 0.0.0.0 --experimental-https` and accept the certificate.
 
-Use the [real-time event contract](../docs/realtime-events.md).
+| Variable | Values | Meaning |
+| --- | --- | --- |
+| `NEXT_PUBLIC_NOOR_MODE` | `fixture` (default), `live` | `fixture` plays scripted demo events, labelled "Demo data" in the UI. `live` talks to the backend. |
+| `NEXT_PUBLIC_NOOR_API_URL` | `https://…` | Backend base URL. WebSockets use the same host over `wss://`. |
+
+## What is in here
+
+- `/welcome` and `/onboarding`: first-run setup (name, reading language, haptics preview, microphone source). Saved to `localStorage`.
+- `/home`: pick Prayer, Taraweeh or Khutbah. Shows any live session.
+- `/prayer`: latest cue in Arabic and English, its vibration pattern drawn as pulses, and a log for this prayer.
+- `/taraweeh`: surah and ayah, verified Arabic with word progress, the published English translation joined by `corpus_version` + `surah` + `ayah`, and searching / tracking / uncertain states. Arabic, English or both.
+- `/khutbah` and `/khutbah/summary`: partial captions replaced in place by `segment_id`, English translations, a timeline, end session, then the AI summary with links back to its source segments.
+- `/settings`: profile, reading, captions, text size, mic source, haptics, transcript retention, reset.
+
+## Live wiring
+
+`lib/session.tsx` owns the session:
+
+- `POST /sessions` with `{ mode, target_language, device_id, source }`. Reads `session_id`, `pairing_code` and `device_token` (or `token`).
+- `WSS /ws/sessions/{id}/events?token=…`: events are deduplicated by `id`, events from other sessions are dropped, and the socket reconnects with backoff.
+- `WSS /ws/sessions/{id}/audio?token=…`: sends `{"type":"audio.start","device_id","sample_rate":16000,"channels":1,"encoding":"pcm_s16le","frame_ms":100}` and then binary 100 ms frames (3,200 bytes). `public/pcm-worklet.js` downmixes and resamples in an AudioWorklet. Stop sends `audio.stop`.
+- `POST /sessions/{id}/end` when the worshipper ends the session.
+
+Haptics fire through `navigator.vibrate` only for fresh, unexpired `prayer.cue` events, never on replay. Mic state on screen comes from `audio.state`, so a stopped or disconnected mic never looks like it is listening.
+
+## Accessibility
+
+Touch targets are at least 44 px, Arabic is set right-to-left in Amiri at large sizes, text size can be raised to 130%, every status has a text label as well as colour, live regions announce cues and captions, dialogs trap Escape and return focus, and `prefers-reduced-motion` turns off animation.
+
+## Captures
+
+Phone-sized screens (1170 × 2532) for the pitch video are in [`docs/captures`](docs/captures).

@@ -1,0 +1,102 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useEffect, useRef, useState } from "react";
+import { OnboardGate } from "@/components/gate";
+import { DemoBadge, EndButton, PairButton, StartPanel } from "@/components/session-bits";
+import { Icon, MicDock, Seg, StatusRow, Switch, TabBar, TopBar } from "@/components/ui";
+import { usePrefs } from "@/lib/prefs";
+import { useSession } from "@/lib/session";
+
+const mmss = (ms: number) => `${String(Math.floor(ms / 60000)).padStart(2, "0")}:${String(Math.floor((ms % 60000) / 1000)).padStart(2, "0")}`;
+const LANG: Record<string, string> = { ms: "Malay", ar: "Arabic", en: "English" };
+
+function Khutbah() {
+  const s = useSession();
+  const router = useRouter();
+  const { prefs, set } = usePrefs();
+  const [follow, setFollow] = useState(true);
+  const end = useRef<HTMLDivElement>(null);
+  const active = s.mode === "khutbah" && s.sessionId;
+  const caps = active ? s.captions : [];
+
+  useEffect(() => {
+    if (follow && caps.length) end.current?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "end" });
+  }, [caps, follow]);
+
+  const lang = caps[0]?.language;
+
+  return (
+    <>
+      <TopBar right={<><DemoBadge />{active && <PairButton />}</>} />
+      <main className="page">
+        <p className="eyebrow">Khutbah</p>
+        {!active ? (
+          <>
+            <h1>Read the sermon live</h1>
+            <StartPanel mode="khutbah" />
+          </>
+        ) : (
+          <>
+            <h1>{s.status === "ended" ? "Khutbah ended" : "Live captions"}</h1>
+            <StatusRow />
+            <div style={{ marginTop: 14 }}>
+              <Seg label="Caption language" value={prefs.captions} onChange={(c) => set({ captions: c })} options={[{ v: "english", l: "English" }, { v: "both", l: "Both" }, { v: "original", l: lang ? LANG[lang] ?? "Original" : "Original" }]} />
+            </div>
+
+            {s.status === "ended" && (
+              <Link href="/khutbah/summary" className="card row" style={{ marginTop: 14, textDecoration: "none", color: "inherit", background: "var(--blue-50)", borderColor: "var(--blue-100)" }}>
+                <span className="icon-tile" style={{ background: "var(--white)" }}><Icon name="spark" /></span>
+                <span className="li-body">
+                  <span className="li-title">{s.summaryStatus === "ready" ? "Summary ready" : s.summaryStatus === "failed" ? "Summary unavailable" : "Preparing summary…"}</span>
+                  <span className="li-sub">Key points in English, linked to the captions</span>
+                </span>
+                <Icon name="chevron" />
+              </Link>
+            )}
+
+            <section className="card" style={{ marginTop: 14 }} aria-label="Transcript">
+              <div className="row between" style={{ marginBottom: 4 }}>
+                <span className="muted">{lang ? `Speaking ${LANG[lang] ?? lang} · translated to English` : "Waiting for the khatib"}</span>
+                <label className="row" style={{ gap: 8, fontSize: "0.85rem", fontWeight: 600 }}>
+                  Follow
+                  <Switch checked={follow} onChange={setFollow} label="Auto-scroll to newest caption" />
+                </label>
+              </div>
+              {caps.length === 0 ? (
+                <div className="stack" aria-busy="true" style={{ paddingTop: 10 }}>
+                  <div className="skeleton" style={{ height: 14, width: "70%" }} />
+                  <div className="skeleton" style={{ height: 22, width: "95%" }} />
+                  <div className="skeleton" style={{ height: 22, width: "60%" }} />
+                </div>
+              ) : (
+                <div aria-live="polite" aria-relevant="additions text">
+                  {caps.map((c) => (
+                    <article key={c.id} id={c.id} className={`caption ${c.final ? "" : "partial"}`}>
+                      <div className="row between"><span className="ts">{mmss(c.start_ms)}</span>{!c.final && <span className="pill blue"><span className="dot live" /> Live</span>}</div>
+                      {prefs.captions !== "english" && <p className="orig" lang={c.language} dir={c.language === "ar" ? "rtl" : "ltr"} style={{ margin: "4px 0 0", fontSize: prefs.captions === "original" ? "1.2rem" : undefined, color: prefs.captions === "original" ? "var(--ink)" : undefined, fontWeight: prefs.captions === "original" ? 600 : undefined }}>{c.text}</p>}
+                      {prefs.captions !== "original" && (c.translation ? <p className="en" lang="en">{c.translation}</p> : <p className="muted" style={{ margin: "4px 0 0" }}>{c.final ? "Translating…" : "Listening…"}</p>)}
+                    </article>
+                  ))}
+                  <div ref={end} />
+                </div>
+              )}
+            </section>
+
+            {s.status !== "ended" && <MicDock />}
+            <div className="stack" style={{ marginTop: 24 }}>
+              <EndButton label="End khutbah and summarise" after={() => router.push("/khutbah/summary")} />
+              {s.status === "ended" && s.isDemo && <button className="btn btn-secondary" onClick={() => s.start("khutbah")}>Start a new demo khutbah</button>}
+            </div>
+          </>
+        )}
+      </main>
+      <TabBar />
+    </>
+  );
+}
+
+export default function Page() {
+  return <OnboardGate><Khutbah /></OnboardGate>;
+}
