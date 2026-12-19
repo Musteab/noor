@@ -1,0 +1,36 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: NOOR HTTPS and WebSocket entry point via the default CloudFront certificate
+Parameters:
+  LoadBalancerDns:
+    Type: String
+Resources:
+  Distribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        Comment: NOOR dynamic API and microphone WebSockets
+        HttpVersion: http2
+        PriceClass: PriceClass_All
+        Origins:
+          - Id: api
+            DomainName: !Ref LoadBalancerDns
+            CustomOriginConfig:
+              HTTPPort: 80
+              OriginProtocolPolicy: http-only
+              OriginReadTimeout: 60
+        DefaultCacheBehavior:
+          TargetOriginId: api
+          ViewerProtocolPolicy: https-only
+          AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+          CachedMethods: [GET, HEAD]
+          CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad
+          OriginRequestPolicyId: 216adef6-5c7f-47e4-b989-5492eafa07d3
+          Compress: false
+        ViewerCertificate:
+          CloudFrontDefaultCertificate: true
+Outputs:
+  ApiBase:
+    Value: !Sub 'https://${Distribution.DomainName}'
+  WebSocketBase:
+    Value: !Sub 'wss://${Distribution.DomainName}'
