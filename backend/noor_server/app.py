@@ -69,6 +69,10 @@ class SourceSelection(BaseModel):
     device_id: str = Field(min_length=1, max_length=128)
 
 
+class SurahSelection(BaseModel):
+    surah: int | None = Field(ge=1, le=114, strict=True)
+
+
 class DemoSegment(BaseModel):
     text: str = Field(min_length=1, max_length=4000)
     segment_id: str | None = Field(default=None, min_length=1, max_length=80)
@@ -107,6 +111,7 @@ class Session:
     audio: AudioSource | None = None
     cues: PrayerCueDetector = field(default_factory=PrayerCueDetector)
     quran: QuranMatcher | None = None
+    surah_hint: int | None = None
     final_segments: dict[str, dict] = field(default_factory=dict)
     tasks: set[asyncio.Task] = field(default_factory=set)
     end_task: asyncio.Task | None = None
@@ -117,6 +122,7 @@ class Session:
             "mode": self.mode, "status": self.status,
             "active_source": self.active_source, "source_epoch": self.source_epoch,
             "target_language": self.target_language,
+            "surah_hint": self.surah_hint,
         }
 
     def add_device(self, device_id: str | None, device_type: str) -> tuple[str, str]:
@@ -175,7 +181,7 @@ class Session:
 
     def reset_recognition(self):
         self.cues = PrayerCueDetector()
-        self.quran = QuranMatcher(default_index()) if self.mode == "taraweeh" else None
+        self.quran = QuranMatcher(default_index(), surah_hint=self.surah_hint) if self.mode == "taraweeh" else None
 
 
 def get_session(session_id: str) -> Session:
@@ -299,6 +305,20 @@ async def session_state(session_id: str, authorization: str | None = Header(None
     session = get_session(session_id)
     authenticate(session, authorization)
     return {"session_id": session.id, "language": session.language, **session.state()}
+
+
+@app.post("/sessions/{session_id}/surah")
+async def select_surah(session_id: str, body: SurahSelection, authorization: str | None = Header(None)):
+    session = get_session(session_id)
+    authenticate(session, authorization)
+    async with session.lock:
+        if session.status != "active" or session.quran is None:
+            raise HTTPException(409, "An active Taraweeh session is required")
+        session.surah_hint = body.surah
+        session.publish_unlocked("session.state", session.state())
+        for event in session.quran.prefer_surah(body.surah):
+            session.publish_unlocked(event["type"], event["payload"])
+        return session.state()
 
 
 @app.post("/sessions/{session_id}/source")
