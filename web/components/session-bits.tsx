@@ -83,18 +83,18 @@ export function PairButton() {
       <button className="btn btn-secondary btn-sm" onClick={() => setOpen(true)} aria-label="Pair your watch">
         <Icon name="watch" size={18} /> Pair
       </button>
-      <Sheet open={open} onClose={() => setOpen(false)} label="Pair your watch">
+      <Sheet open={open} onClose={() => setOpen(false)} label="Pair your watch" variant="dialog">
         <div className="stack" style={{ textAlign: "center" }}>
           <SceneArt scene="watch" />
           <h2 style={{ fontSize: "1.25rem" }}>Pair your watch</h2>
-          <p className="sub">On your Wear OS watch, open NOOR and tap Join phone session. Enter this code within 10 minutes.</p>
+          <p className="sub">On your Wear OS watch, open NOOR, tap Join phone session and enter this code within 10 minutes.</p>
           <div className="card" style={{ padding: 18 }}>
             <span className="code" aria-label={`Pairing code ${s.pairingCode?.split("").join(" ")}`}>{s.pairingCode}</span>
           </div>
           {!s.isDemo && <p className="muted">{s.watchSaved
             ? "Watch saved for Prayer. To replace it, forget it in Settings and start a new session."
             : "Pair once to send future Prayer cues to this watch from this browser. You can forget it in Settings."}</p>}
-          <p className="muted">{prefs.source === "watch" ? "Use the microphone button on your watch to switch." : "This phone listens and your watch vibrates."}</p>
+          <p className="muted">{prefs.source === "watch" ? "Use the microphone button on your watch to switch." : "This device listens and your watch vibrates."}</p>
           <button className="btn btn-primary" onClick={() => setOpen(false)}>Done</button>
         </div>
       </Sheet>
