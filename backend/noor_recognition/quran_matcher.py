@@ -137,6 +137,7 @@ class QuranMatcher:
         track_min_words: int = 2,
         max_df_for_votes: int = 1500,
         uncertain_after_tokens: int = 3,
+        surah_hint: Optional[int] = None,
     ) -> None:
         self.index = index or default_index()
         self.query_tokens = query_tokens
@@ -147,6 +148,7 @@ class QuranMatcher:
         self.track_min_words = track_min_words
         self.max_df_for_votes = max_df_for_votes
         self.uncertain_after_tokens = uncertain_after_tokens
+        self.surah_hint = surah_hint
         self._segments: "OrderedDict[str, tuple[int, list[str]]]" = OrderedDict()
         self._evicted_tokens = 0
         self._tokens_at_progress = 0
@@ -178,22 +180,33 @@ class QuranMatcher:
             return []  # repeated partial/final revision with no new words
         self._last_tail = tail
         token_clock = self._evicted_tokens + len(stream)
+        return self._match(list(tail), token_clock)
 
-        query = list(tail)
+    def prefer_surah(self, surah: Optional[int]) -> list[dict]:
+        """Recheck the latest speech immediately when the reader supplies context."""
+        self.surah_hint = surah
+        if not self._last_tail:
+            return []
+        token_clock = self._evicted_tokens + sum(len(tokens) for _, tokens in self._segments.values())
+        return self._match(list(self._last_tail), token_clock)
+
+    def _match(self, query: list[str], token_clock: int) -> list[dict]:
         result, ambiguous = self._track(query), False
         if result is None:
             result, ambiguous = self._acquire(query)
+        if result is None:
+            result = self._exact_phrase(query)
 
         events: list[dict] = []
         if result is not None:
             self._tokens_at_progress = token_clock
             events.extend(self._apply(result, len(query)))
             events.extend(self._set_status("tracking"))
-        elif ambiguous:
-            events.extend(self._set_status("uncertain"))
         elif self._confirmed is None:
-            events.extend(self._set_status("searching"))
+            events.extend(self._set_status("uncertain" if ambiguous else "searching"))
         elif token_clock - self._tokens_at_progress >= self.uncertain_after_tokens:
+            # One word of the next ayah is deliberately insufficient to advance.
+            # Give it the same grace period as an incomplete ASR word.
             events.extend(self._set_status("uncertain"))
         return events
 
@@ -202,6 +215,54 @@ class QuranMatcher:
         return self._status
 
     # ------------------------------------------------------------ matching
+    def _exact_phrase(self, query: list[str]) -> Optional[Alignment]:
+        """Resolve short complete verses, shared phrases and cross-ayah evidence."""
+        idx = self.index
+        if len(query) < 3:
+            return None
+        # Start with the rarest of the last three words. Extend backwards to
+        # disambiguate repeated phrases without scanning the entire corpus.
+        anchor = min(range(len(query) - 3, len(query)),
+                     key=lambda i: len(idx.postings.get(query[i], ())))
+        ends = []
+        for pos in idx.postings.get(query[anchor], ()):
+            end = pos + len(query) - 1 - anchor
+            if end >= 2 and idx.words[end - 2:end + 1] == query[-3:]:
+                ends.append(end)
+        if not ends:
+            return None
+        length = 3
+        while length < len(query):
+            longer = [end for end in ends if end >= length and idx.words[end - length] == query[-length - 1]]
+            if not longer:
+                break
+            ends = longer
+            length += 1
+        if len(ends) > 1 and self.surah_hint:
+            ends = [end for end in ends if idx.refs[idx.ayah_of(end)][0] == self.surah_hint]
+        if len(ends) != 1:
+            return None
+        end = ends[0]
+        start = end - length + 1
+        first_q = len(query) - length
+        ai = idx.ayah_of(end)
+        if length < self.acquire_min_words:
+            # Three words qualify only for a complete, uniquely located ayah.
+            first = idx.ayah_start[ai]
+            # The corpus prefixes many opening verses with the basmala (1:1).
+            if start < first or idx.words[first:start] not in ([], idx.words[:idx.ayah_len(0)]):
+                return None
+            if end + 1 != first + idx.ayah_len(ai):
+                return None
+        if end == idx.ayah_start[ai] and idx.ayah_len(ai) > 1:
+            # The first word disambiguates the previous verse. Wait for a
+            # second word before moving the highlight to this verse.
+            end -= 1
+            if self._tracked is not None and end == self._tracked:
+                return None
+        positions = tuple(range(start, end + 1))
+        return Alignment(float(len(positions)), positions, first_q, first_q + len(positions) - 1)
+
     def _track(self, query: list[str]) -> Optional[Alignment]:
         if self._tracked is None:
             return None
