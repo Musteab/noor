@@ -1,0 +1,28 @@
+name: Watch APK
+on:
+  push:
+    branches: [ci/watch-apk]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Install SDK platform
+        run: sdkmanager 'platforms;android-36'
+      - name: Test and build the watch application
+        working-directory: watch
+        run: bash gradlew testDebugUnitTest assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: noor-watch-debug
+          path: watch/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
