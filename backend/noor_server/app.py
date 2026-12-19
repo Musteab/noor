@@ -111,6 +111,7 @@ class Session:
     pairing_expires: float = field(default_factory=lambda: time.monotonic() + PAIR_TTL)
     devices: dict[str, str] = field(default_factory=dict)
     tokens: dict[str, str] = field(default_factory=dict)
+    online: dict[str, int] = field(default_factory=dict)
     sequence: int = 0
     history: deque[dict] = field(default_factory=lambda: deque(maxlen=240))
     subscribers: set[asyncio.Queue] = field(default_factory=set)
@@ -133,6 +134,11 @@ class Session:
             "active_source": self.active_source, "source_epoch": self.source_epoch,
             "target_language": self.target_language,
             "surah_hint": self.surah_hint,
+            # Paired devices with live presence, so clients never infer a watch from the server link.
+            "devices": [
+                {"device_id": d, "device_type": t, "online": self.online.get(d, 0) > 0}
+                for d, t in self.devices.items()
+            ],
         }
 
     def add_device(self, device_id: str | None, device_type: str) -> tuple[str, str]:
@@ -318,7 +324,7 @@ async def pair_device(session: Session, body: PairSession):
             session.link_issued = True
             session.pending_link = sender if body.device_type == "watch" else receiver
             response["prayer_link"] = receiver if body.device_type == "watch" else sender
-            session.publish_unlocked("session.state", session.state())
+        session.publish_unlocked("session.state", session.state())
         return response
 
 
@@ -497,6 +503,7 @@ async def events(ws: WebSocket, session_id: str):
             if event["type"] not in {"session.state", "audio.state"}:
                 queue.put_nowait(event)
         session.subscribers.add(queue)
+        session.online[device] = session.online.get(device, 0) + 1
         session.publish_unlocked("session.state", session.state())
         if session.active_source is not None:
             session.publish_unlocked("audio.state", {
@@ -533,6 +540,8 @@ async def events(ws: WebSocket, session_id: str):
         await asyncio.gather(sender, receiver, return_exceptions=True)
         async with session.lock:
             session.subscribers.discard(queue)
+            session.online[device] = max(0, session.online.get(device, 1) - 1)
+            session.publish_unlocked("session.state", session.state())
 
 
 def notify_watch(route: str, event: dict):

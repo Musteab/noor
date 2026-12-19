@@ -11,6 +11,7 @@ import type {
   QuranMatchPayload,
   QuranStatusPayload,
   QuranTranslationPayload,
+  SessionDevice,
 } from "./events";
 import { CUES } from "./events";
 import { DEMO_SUMMARY, demoTimeline } from "./fixtures";
@@ -48,6 +49,7 @@ export interface SessionState {
   connection: Connection;
   status: "active" | "ending" | "ended" | null;
   activeSource: string | null;
+  devices: SessionDevice[];
   sourceEpoch: number;
   audio: { device_id: string; status: "listening" | "disconnected" | "stopped" } | null;
   cue: (PrayerCuePayload & { id: string; received: number }) | null;
@@ -71,6 +73,7 @@ const initial: SessionState = {
   connection: "idle",
   status: null,
   activeSource: null,
+  devices: [],
   sourceEpoch: 0,
   audio: null,
   cue: null,
@@ -120,6 +123,7 @@ function reduce(state: SessionState, a: Action): SessionState {
           const restarted = s.mode === "taraweeh" && s.audio && p.source_epoch !== s.sourceEpoch;
           return {
             ...s, status: p.status, activeSource: p.active_source, sourceEpoch: p.source_epoch,
+            devices: Array.isArray(p.devices) ? p.devices : s.devices,
             surahHint: p.surah_hint ?? null,
             ...(restarted ? { captions: [], quranStatus: null } : {}),
           };

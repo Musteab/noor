@@ -171,7 +171,8 @@ export function Waveform({ level, on }: { level: number; on: boolean }) {
 export function StatusRow() {
   const s = useSession();
   const conn =
-    s.connection === "open" ? { c: "ok", t: s.isDemo ? "Demo events" : "Connected" } : s.connection === "reconnecting" ? { c: "warn", t: "Reconnecting" } : s.connection === "offline" ? { c: "err", t: "Offline" } : { c: "", t: "Connecting" };
+    s.connection === "open" ? { c: "ok", t: s.isDemo ? "Demo events" : "Server connected" } : s.connection === "reconnecting" ? { c: "warn", t: "Reconnecting" } : s.connection === "offline" ? { c: "err", t: "Offline" } : { c: "", t: "Connecting to server" };
+  const watch = watchStatus(s);
   const listening = s.audio?.status === "listening";
   const audioText = !s.audio ? "Mic not started" : listening ? `Listening · ${s.audio.device_id.startsWith("watch") ? "watch" : "this phone"}` : s.audio.status === "disconnected" ? "Mic disconnected" : "Mic stopped";
   return (
@@ -182,8 +183,23 @@ export function StatusRow() {
       <span className={`pill ${listening ? "blue" : s.audio?.status === "disconnected" ? "err" : ""}`}>
         <Icon name={listening ? "mic" : "stop"} size={14} /> {audioText}
       </span>
+      {watch && (
+        <span className={`pill ${watch.c}`}>
+          <Icon name="watch" size={14} /> {watch.t}
+        </span>
+      )}
     </div>
   );
+}
+
+/** Watch state from the server's device list. Never claims a watch that has not joined. */
+export function watchStatus(s: ReturnType<typeof useSession>): { c: string; t: string; online: boolean } | null {
+  if (s.isDemo || !s.sessionId) return null;
+  const watches = s.devices.filter((d) => d.device_type === "watch");
+  if (watches.some((d) => d.online)) return { c: "ok", t: "Watch connected", online: true };
+  if (watches.length) return { c: "warn", t: "Watch not connected", online: false };
+  if (s.watchSaved && s.mode === "prayer") return { c: "", t: "Watch saved · auto-join", online: false };
+  return { c: "", t: "No watch paired", online: false };
 }
 
 export function MicDock({ compact = false }: { compact?: boolean } = {}) {

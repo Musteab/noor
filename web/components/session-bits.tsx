@@ -1,11 +1,11 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { Mode } from "@/lib/events";
 import { usePrefs } from "@/lib/prefs";
 import { useSession } from "@/lib/session";
-import { Icon, Sheet, useToast } from "./ui";
+import { Icon, Seg, Sheet, useToast, watchStatus } from "./ui";
 import { CueGuide, Example, SceneArt } from "./guide";
 
 export const MODE_INFO: Record<Mode, { title: string; blurb: string; icon: "vibrate" | "book" | "caption"; href: string }> = {
@@ -76,36 +76,73 @@ export function StartPanel({ mode }: { mode: Mode }) {
 export function PairButton() {
   const s = useSession();
   const { prefs } = usePrefs();
+  const toast = useToast();
   const [open, setOpen] = useState(false);
+  const [way, setWay] = useState<"show" | "enter">("show");
+  const watch = watchStatus(s);
+  const online = Boolean(watch?.online);
+  const wasOnline = useRef(online);
+  // Close once the watch has really connected, so the person sees the result instead of a stale code.
+  useEffect(() => {
+    if (online && !wasOnline.current && open) {
+      toast("Watch connected");
+      const t = window.setTimeout(() => setOpen(false), 1200);
+      wasOnline.current = online;
+      return () => window.clearTimeout(t);
+    }
+    wasOnline.current = online;
+  }, [online, open, toast]);
   if (!s.sessionId) return null;
   return (
     <>
-      <button className="btn btn-secondary btn-sm" onClick={() => setOpen(true)} aria-label="Pair your watch">
-        <Icon name="watch" size={18} /> Pair
+      <button className={`btn btn-sm ${online ? "btn-primary" : "btn-secondary"}`} onClick={() => { setWay("show"); setOpen(true); }} aria-label={online ? "Watch connected. Manage pairing" : "Pair your watch"}>
+        <Icon name={online ? "check" : "watch"} size={18} /> {online ? "Watch" : "Pair"}
       </button>
       <Sheet open={open} onClose={() => setOpen(false)} label="Pair your watch" variant="dialog">
         <div className="stack" style={{ textAlign: "center" }}>
           <SceneArt scene="watch" />
           <h2 style={{ fontSize: "1.25rem" }}>Pair your watch</h2>
-          <p className="sub">On your Wear OS watch, open NOOR, tap Join phone session and enter this code within 10 minutes.</p>
-          <div className="card" style={{ padding: 18 }}>
-            <span className="code" aria-label={`Pairing code ${s.pairingCode?.split("").join(" ")}`}>{s.pairingCode}</span>
-          </div>
-          {!s.isDemo && <p className="muted">{s.watchSaved
-            ? "Watch saved for Prayer. To replace it, forget it in Settings and start a new session."
-            : "Pair once to send future Prayer cues to this watch from this browser. You can forget it in Settings."}</p>}
+          {watch && <p style={{ margin: 0 }}><span className={`pill ${watch.c}`}><Icon name="watch" size={14} /> {watch.t}</span></p>}
+          {online ? (
+            <p className="sub">Your watch is connected and will vibrate for cues.</p>
+          ) : (
+            <>
+              <Seg
+                label="How to pair"
+                value={way}
+                onChange={setWay}
+                options={[{ v: "show", l: "Code on this screen" }, { v: "enter", l: "Code on watch" }]}
+              />
+              {way === "show" ? (
+                <>
+                  <p className="sub">On the watch, open NOOR, tap Join phone session and enter this code within 10 minutes.</p>
+                  <div className="card" style={{ padding: 18 }}>
+                    <span className="code" aria-label={`Pairing code ${s.pairingCode?.split("").join(" ")}`}>{s.pairingCode}</span>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <p className="sub">On the watch, open NOOR and tap Start listening. Type the code it shows here.</p>
+                  <JoinForm onJoined={() => setOpen(false)} />
+                </>
+              )}
+              {!s.isDemo && <p className="muted">{s.watchSaved
+                ? "Watch saved for Prayer. To replace it, forget it in Settings and pair again."
+                : "Pair once to send future Prayer cues to this watch from this browser. You can forget it in Settings."}</p>}
+            </>
+          )}
           <p className="muted">{prefs.source === "watch" ? "Use the microphone button on your watch to switch." : "This device listens and your watch vibrates."}</p>
-          <button className="btn btn-primary" onClick={() => setOpen(false)}>Done</button>
+          <button className="btn btn-secondary" onClick={() => setOpen(false)}>{online ? "Done" : "Close"}</button>
         </div>
       </Sheet>
     </>
   );
 }
 
-export function JoinWatchSession() {
+/** Enter the 6-digit code a watch is showing and join its session. */
+function JoinForm({ onJoined }: { onJoined?: () => void }) {
   const s = useSession();
   const router = useRouter();
-  const [open, setOpen] = useState(false);
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -117,8 +154,8 @@ export function JoinWatchSession() {
     setError(null);
     try {
       const mode = await s.join(digits);
-      setOpen(false);
       setCode("");
+      onJoined?.();
       router.push(MODE_INFO[mode].href);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not join the session.");
@@ -127,8 +164,34 @@ export function JoinWatchSession() {
     }
   };
   return (
+    <form className="stack" onSubmit={submit}>
+      <label className="field" style={{ textAlign: "left" }}>
+        <span className="label">Code from your watch</span>
+        <input
+          className={`input code ${error ? "invalid" : ""}`}
+          inputMode="numeric"
+          autoComplete="one-time-code"
+          pattern="[0-9 ]*"
+          maxLength={7}
+          placeholder="123456"
+          value={code}
+          onChange={(e) => setCode(e.target.value)}
+          aria-invalid={!!error}
+          aria-describedby={error ? "join-err" : undefined}
+          style={{ textAlign: "center", fontSize: "1.6rem" }}
+        />
+      </label>
+      {error && <p id="join-err" className="err-text" role="alert" style={{ justifyContent: "center", margin: 0 }}><Icon name="alert" size={16} /> {error}</p>}
+      <button className="btn btn-primary" type="submit" disabled={busy || digits.length !== 6}>{busy ? "Joining…" : "Join watch"}</button>
+    </form>
+  );
+}
+
+export function JoinWatchSession() {
+  const [open, setOpen] = useState(false);
+  return (
     <>
-      <button className="option" onClick={() => { setError(null); setOpen(true); }} aria-label="Join a session started on your watch">
+      <button className="option" onClick={() => setOpen(true)} aria-label="Join a session started on your watch">
         <span className="icon-tile"><Icon name="watch" /></span>
         <span style={{ flex: 1 }}>
           <span className="o-title">Join my watch</span>
@@ -136,31 +199,14 @@ export function JoinWatchSession() {
         </span>
         <Icon name="chevron" />
       </button>
-      <Sheet open={open} onClose={() => setOpen(false)} label="Join your watch session">
-        <form className="stack" onSubmit={submit} style={{ textAlign: "center" }}>
+      <Sheet open={open} onClose={() => setOpen(false)} label="Join your watch session" variant="dialog">
+        <div className="stack" style={{ textAlign: "center" }}>
           <span className="icon-tile" style={{ margin: "0 auto" }}><Icon name="watch" /></span>
           <h2 style={{ fontSize: "1.25rem" }}>Join your watch session</h2>
-          <p className="sub">Enter the code on your watch. This browser will remember it for future Prayer cues.</p>
-          <label className="field" style={{ textAlign: "left" }}>
-            <span className="label">Code</span>
-            <input
-              className={`input code ${error ? "invalid" : ""}`}
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              pattern="[0-9 ]*"
-              maxLength={7}
-              placeholder="123456"
-              value={code}
-              onChange={(e) => setCode(e.target.value)}
-              aria-invalid={!!error}
-              aria-describedby={error ? "join-err" : undefined}
-              style={{ textAlign: "center", fontSize: "1.6rem" }}
-            />
-          </label>
-          {error && <p id="join-err" className="err-text" role="alert" style={{ justifyContent: "center", margin: 0 }}><Icon name="alert" size={16} /> {error}</p>}
-          <button className="btn btn-primary" type="submit" disabled={busy || digits.length !== 6}>{busy ? "Joining…" : "Join"}</button>
+          <p className="sub">On the watch, open NOOR and tap Start listening. Type the code it shows. This browser will remember the watch for future Prayer cues.</p>
+          <JoinForm onJoined={() => setOpen(false)} />
           <button className="btn btn-secondary" type="button" onClick={() => setOpen(false)}>Cancel</button>
-        </form>
+        </div>
       </Sheet>
     </>
   );

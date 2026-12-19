@@ -20,6 +20,13 @@ export interface SessionStatePayload {
   source_epoch: number;
   target_language: string;
   surah_hint?: number | null;
+  /** Paired devices and whether each has a live event connection right now. */
+  devices?: SessionDevice[];
+}
+export interface SessionDevice {
+  device_id: string;
+  device_type: "phone" | "watch" | "web";
+  online: boolean;
 }
 export interface AudioStatePayload {
   device_id: string;
