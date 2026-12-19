@@ -6,6 +6,7 @@ A private session belongs to one worshipper and can have multiple authorized dev
 
 - `POST /sessions` creates a session with JSON `{"mode":"prayer","device_type":"watch"}`. Supported modes: `prayer`, `taraweeh`, `khutbah`. Optionally set `language` (`ar-SA` default for prayer/Taraweeh; `ms-MY` default for khutbah) and `target_language` (default `en`).
 - `POST /sessions/{session_id}/pair` exchanges JSON `{"pairing_code":"123456","device_type":"phone"}` for a scoped device credential. A client that only knows the pairing code can use `POST /sessions/pair` with the same body.
+- Authenticated `POST /sessions/{session_id}/surah` with `{"surah":1}` supplies a Taraweeh tie-breaker for repeated phrases. Use `null` to restore automatic matching. The service shares `surah_hint` in `session.state` and immediately rechecks recent speech. Only matched words can advance a verse.
 - Create and pair return `session_id`, `device_id`, `token`, `pairing_code`, `pairing_expires_in`, `mode`, `status`, `active_source`, `source_epoch`, `language`, and `target_language`.
 - `GET /sessions/{session_id}` retrieves current session state; `POST /sessions/{session_id}/source` with `{"device_id":"..."}` explicitly switches the microphone; `POST /sessions/{session_id}/end` ends the session and generates the khutbah summary when applicable. These use `Authorization: Bearer <token>`.
 - `WSS /ws/sessions/{session_id}/events` carries JSON updates to all authorized devices.
