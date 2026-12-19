@@ -160,6 +160,9 @@ button.list-item:hover, a.list-item:hover { background: var(--bg); }
 .caption .orig { color: var(--ink-2); font-size: 0.95rem; }
 .caption .en { font-size: 1.2rem; font-weight: 600; line-height: 1.45; margin-top: 4px; }
 .caption.partial .orig { color: var(--ink-3); font-style: italic; }
+.caption .orig[dir="rtl"] { font-family: var(--ar); font-size: 1.15rem; line-height: 1.9; text-align: right; unicode-bidi: isolate; }
+.caption.partial .orig[dir="rtl"] { font-style: normal; }
+.lang-tag { font-size: 0.7rem; font-weight: 700; color: var(--ink-3); margin-left: 8px; text-transform: uppercase; letter-spacing: 0.04em; }
 .caption.hl { background: var(--blue-50); margin: 0 -12px; padding: 14px 12px; border-radius: 12px; }
 .ts { font-variant-numeric: tabular-nums; font-size: 0.75rem; font-weight: 700; color: var(--ink-3); }
 

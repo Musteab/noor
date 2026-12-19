@@ -20,7 +20,10 @@ export interface SessionStatePayload {
   source_epoch: number;
   target_language: string;
   surah_hint?: number | null;
+  /** Khutbah recognition: automatic Malay/Arabic identification or a fixed override. */
+  input_language?: InputLanguage;
 }
+export type InputLanguage = "auto" | "ms-MY" | "ar-SA";
 export interface AudioStatePayload {
   device_id: string;
   source_epoch: number;
@@ -73,7 +76,8 @@ export interface KhutbahSummaryPayload {
   language: string;
   title: string;
   overview: string;
-  key_points: { text: string; segment_ids: string[] }[];
+  /** The service sends source_segment_ids; the reducer normalizes both spellings to segment_ids. */
+  key_points: { text: string; segment_ids: string[]; source_segment_ids?: string[] }[];
 }
 export interface SummaryStatusPayload {
   status: "generating" | "ready" | "failed";
