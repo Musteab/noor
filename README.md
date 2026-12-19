@@ -1,53 +1,68 @@
 # NOOR
 
-**Making congregational prayer and khutbah accessible through touch, sight and language.**
+**Experience congregational prayer through touch and follow every word through sight.**
 
-NOOR is an accessibility platform for mosques and worshippers. It brings the imam's audible prayer cues to a smartwatch as distinct vibrations, and makes spoken khutbah accessible through live captions and translations on a phone.
+NOOR is a personal accessibility companion for Deaf and hard-of-hearing Muslims. It listens to the surrounding prayer or sermon using the worshipper's own phone or Galaxy Watch 7, and gives them real-time haptics, Quran reading assistance and accessible khutbah notes. It is designed to work in a mosque without integration with the mosque's sound system.
 
 ## The experience
 
-- **Prayer mode:** a Galaxy Watch 7 running a native Wear OS app receives recognizable prayer cues from the imam and delivers corresponding haptic patterns.
-- **Khutbah mode:** worshippers join a live session on their phones and follow speech in its original language or a translation.
-- **Mosque hub:** an operator starts a session, captures audio, monitors connectivity and can manually trigger or correct a cue during the prototype.
-- **Session joining:** a shared QR code opens the phone experience and a session code connects the watch.
+- **Prayer:** start a private listening session on the phone or watch. Feel distinct wrist vibrations when the imam says Allahu Akbar, Sami'a Allahu liman hamidah, or the closing salutation. See the recognized cue on the watch.
+- **Taraweeh:** follow the imam's Quran recitation live on a phone. See the recognized surah and ayah, the original Arabic from a trusted Quran text, and optional published translations. The watch continues delivering prayer cues during recitation.
+- **Khutbah:** read live captions of the sermon in its original language or a translation. After the sermon, review AI-generated key points and a summary grounded in the transcript.
+
+The phone and watch join the same personal session. Either device can act as the microphone, and both can receive results from the backend.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    M["Imam microphone"] --> A["Streaming speech recognition"]
-    A --> B["NOOR session backend"]
-    B --> C["Prayer cue recognition"]
-    B --> T["Live translation"]
-    C --> W["Galaxy Watch 7: haptic feedback"]
-    C --> P["Phone: visual cues"]
-    T --> P
-    A --> P
-    O["Mosque operator"] --> B
+    P["Phone mic"] --> B["NOOR session service"]
+    W["Galaxy Watch mic"] --> B
+    B --> A["Amazon Transcribe Streaming"]
+    A --> C["Prayer cue detector"]
+    A --> Q["Quran verse matcher"]
+    A --> T["Khutbah captions"]
+    Q --> R["Verified Quran corpus"]
+    R --> Q
+    T --> L["Amazon Bedrock"]
+    C --> H["Watch haptics"]
+    Q --> F["Phone: live Quran"]
+    T --> K["Phone: live khutbah"]
+    L --> K
+    L --> S["Phone: sermon summary"]
 ```
 
-The web and watch clients connect to a shared real-time session. Haptic delivery is driven by observed or operator-confirmed cues. Repeated takbir can occur in different parts of prayer, so an isolated phrase is never treated as proof of a specific posture.
+Quran recitation is recognized using speech-to-text and matched against a verified verse database. The app displays the canonical matching text, with uncertain matches clearly indicated. Prayer cues are delivered as distinct vibrations and do not infer a specific prayer posture from an ambiguous phrase.
+
+## Technology
+
+| Area | Proposed stack |
+| --- | --- |
+| Phone | Next.js / TypeScript, mobile-first web app |
+| Watch | Kotlin, Wear OS, Galaxy Watch 7 |
+| Real-time backend | Python, FastAPI, WebSockets, Amazon ECS on AWS Fargate |
+| Speech recognition | Amazon Transcribe Streaming (Arabic and Malay) |
+| Prayer intelligence | Low-latency phrase detection and Quran corpus matching |
+| Khutbah intelligence | Amazon Bedrock for transcript-grounded translation and summaries |
+| Web hosting | AWS Amplify Hosting |
+| Session data | Amazon DynamoDB and Amazon S3 for approved saved content |
+| Infrastructure | AWS CDK / CloudFormation, Amazon ECR, Application Load Balancer, AWS IAM, CloudWatch |
+
+See the [architecture and processing design](docs/architecture.md) and [real-time event contract](docs/realtime-events.md).
 
 ## Repository
 
 | Directory | Responsibility |
 | --- | --- |
-| [backend/](backend/) | FastAPI session server, streaming speech, cue recognition and translation |
-| [web/](web/) | Mobile-first worshipper experience and mosque operator hub |
-| [watch/](watch/) | Native Kotlin Wear OS app for Galaxy Watch 7 |
-| [docs/](docs/) | Architecture and shared event contract |
+| [backend/](backend/) | Audio ingestion, speech processing, Quran matching, cues, summaries and session API |
+| [web/](web/) | Personal live prayer, Taraweeh and khutbah experience |
+| [watch/](watch/) | Native watch microphone, haptics and live session interaction |
+| [infra/](infra/) | AWS infrastructure and deployment plan |
+| [docs/](docs/) | Architecture and shared contracts |
 
-## Planned technology
+## Status
 
-- FastAPI and WebSockets for session and event delivery.
-- Next.js and TypeScript for the web experience.
-- Kotlin and Wear OS for the native smartwatch client.
-- Amazon Transcribe Streaming or OpenAI realtime transcription for Arabic and Malay speech.
-- Amazon Bedrock for multilingual translation, using a model selected against real speech samples.
-
-## Project status
-
-Initial project repository. The architecture and interfaces are proposed; implementation, hardware validation and demo measurements will be added as they are completed.
+Architecture and product scope after the initial repository setup. Live capture, speech intelligence, watch behavior and AWS infrastructure are planned and require implementation and device validation. Visual design will follow the team's design direction.
 
 ## Collaboration
 
@@ -56,4 +71,4 @@ git clone https://github.com/Musteab/noor.git
 cd noor
 ```
 
-Put secrets in local environment files and keep recordings out of Git unless they are explicitly approved for publication. Use feature branches for contributions and keep the shared event contract in sync when an interface changes.
+Keep credentials, personal transcripts and recordings out of Git. Use feature branches for contributions and coordinate shared event contract changes.

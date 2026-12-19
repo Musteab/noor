@@ -1,14 +1,14 @@
 # NOOR backend
 
-Planned FastAPI service for mosque session lifecycle, audio ingestion, streaming transcription, translation, cue recognition and real-time delivery.
+FastAPI service planned for AWS ECS on Fargate, serving personal sessions over HTTPS and WSS.
 
-## Integration order
+## Processing responsibilities
 
-- Session API, operator authorization and WebSocket event delivery.
-- Operator-triggered cues for the watch and web client.
-- Streaming microphone input and Arabic/Malay speech recognition.
-- Prayer cue detection with confidence, deduplication and operator correction.
-- Caption segments and multilingual translation.
-- Reconnect handling, latency measurements and demo diagnostics.
+- Pair and authorize phone/watch clients, manage the active audio source and stream microphone PCM.
+- Amazon Transcribe Streaming integration for Arabic and Malay, preserving utterance timing and partial/final revisions.
+- Prayer phrase recognition, per-utterance deduplication and time-limited watch cue delivery.
+- Quran corpus indexing, rolling recitation matching, verse identification and verified Arabic text retrieval.
+- Khutbah transcript segmentation, optional translation and Bedrock-generated summaries with source segment references.
+- Session continuity, retention choices, reconnect behavior, latency metrics and diagnostics.
 
-Use the [shared event contract](../docs/realtime-events.md).
+Use the [architecture](../docs/architecture.md) and [real-time event contract](../docs/realtime-events.md).

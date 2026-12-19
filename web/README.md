@@ -1,10 +1,15 @@
-# NOOR web
+# NOOR phone experience
 
-Planned Next.js and TypeScript web app with a mobile-first worshipper view and mosque operator hub.
+Mobile-first Next.js / TypeScript app for a worshipper's personal session, hosted on AWS Amplify.
 
-- Join a session by QR code or session code.
-- Follow live captions and switch translation language.
-- See visual prayer cues, session status and watch setup instructions.
-- Start or end sessions, select the audio source, and review real-time events in the operator hub.
+## Product flows
 
-Use the [shared event contract](../docs/realtime-events.md).
+- Start or join a personal session, pair a watch and choose the active microphone source.
+- Prayer: read live detected cues and preview vibration patterns.
+- Taraweeh: follow the imam's recitation through verified Arabic Quran text, surah and ayah identification, spoken progress and an optional published translation. Watch haptics operate simultaneously.
+- Khutbah: follow original and translated live captions, then review the generated summary and open its referenced transcript sections.
+- Control recording, language preferences, session end and optional transcript retention.
+
+Phone mic capture requires a secure browser context and explicit activation. Support watch capture while the phone is displaying results. Detailed screen design will follow the team's visual references.
+
+Use the [real-time event contract](../docs/realtime-events.md).
