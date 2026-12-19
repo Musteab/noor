@@ -6,9 +6,9 @@ NOOR is a personal accessibility companion for Deaf and hard-of-hearing Muslims.
 
 ## The experience
 
-- **Prayer:** start a private listening session on the phone or watch. Feel distinct wrist vibrations when the imam says Allahu Akbar, Sami'a Allahu liman hamidah, or the closing salutation. See the recognized cue on the watch.
-- **Taraweeh:** follow the imam's Quran recitation live on a phone. See the recognized surah and ayah, the original Arabic from a trusted Quran text, and optional published translations. The watch continues delivering prayer cues during recitation.
-- **Khutbah:** read live captions of the sermon in its original language or a translation. After the sermon, review AI-generated key points and a summary grounded in the transcript.
+- **Prayer:** start a private listening session on the phone or watch. Feel distinct wrist vibrations when the imam says Allahu Akbar, Sami'a Allahu liman hamidah, or the closing salutation. See the recognized Arabic cue and its English meaning.
+- **Taraweeh:** follow the imam's Quran recitation live on a phone. See the recognized surah and ayah, the original Arabic from a trusted Quran text, and its published English translation in sync with the recitation. The watch continues delivering prayer cues during recitation.
+- **Khutbah:** read live captions of the sermon in its original language alongside real-time English translation, including sermons delivered in Malay or Arabic. After the sermon, review AI-generated English key points and a summary grounded in the transcript.
 
 The phone and watch join the same personal session. Either device can act as the microphone, and both can receive results from the backend.
 
@@ -32,7 +32,7 @@ flowchart LR
     L --> S["Phone: sermon summary"]
 ```
 
-Quran recitation is recognized using speech-to-text and matched against a verified verse database. The app displays the canonical matching text, with uncertain matches clearly indicated. Prayer cues are delivered as distinct vibrations and do not infer a specific prayer posture from an ambiguous phrase.
+Quran recitation is recognized using speech-to-text and matched against a verified verse database. The app displays the canonical matching text and a published English translation of that exact verse, with uncertain matches clearly indicated. Prayer cues are delivered as distinct vibrations and do not infer a specific prayer posture from an ambiguous phrase. English is a first-class reading language across all three modes.
 
 ## Technology
 
