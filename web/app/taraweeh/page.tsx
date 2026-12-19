@@ -10,6 +10,11 @@ import type { Reading } from "@/lib/prefs";
 import { usePrefs } from "@/lib/prefs";
 import { useSession, verseKey } from "@/lib/session";
 
+function verseWords(text: string) {
+  let count = 0;
+  return text.split(/\s+/).filter(Boolean).map((word) => ({ word, index: /\p{L}/u.test(word) ? count++ : null }));
+}
+
 function Taraweeh() {
   const s = useSession();
   const { prefs, set } = usePrefs();
@@ -19,16 +24,18 @@ function Taraweeh() {
 
   // Keep completed verses (with full word count) for the "earlier" list.
   const prevVerse = useRef<QuranMatchPayload | null>(null);
+  useEffect(() => { setHistory([]); prevVerse.current = null; }, [s.sessionId]);
   useEffect(() => {
     if (!v) return;
     const p = prevVerse.current;
-    if (p && (p.surah !== v.surah || p.ayah !== v.ayah)) setHistory((h) => [{ ...p, spoken_word_count: p.arabic.split(" ").length }, ...h].slice(0, 12));
+    if (p && (p.surah !== v.surah || p.ayah !== v.ayah)) setHistory((h) => [{ ...p, spoken_word_count: verseWords(p.arabic).filter((word) => word.index !== null).length }, ...h].slice(0, 12));
     prevVerse.current = v;
   }, [v]);
 
   const tr = v ? s.translations[verseKey(v.corpus_version, v.surah, v.ayah)] : undefined;
   const status = s.quranStatus?.status ?? "searching";
-  const words = v ? v.arabic.split(" ") : [];
+  const words = v ? verseWords(v.arabic) : [];
+  const wordCount = words.filter((word) => word.index !== null).length;
   const reading = prefs.reading;
   const name = v ? surahName(v.surah) : null;
 
@@ -36,7 +43,7 @@ function Taraweeh() {
     <>
       <TopBar right={<><DemoBadge />{active && <PairButton />}</>} />
       <main className="page">
-        <p className="eyebrow">Taraweeh</p>
+        <p className="eyebrow">Quran reading</p>
         {!active ? (
           <>
             <h1>Follow the recitation</h1>
@@ -46,12 +53,17 @@ function Taraweeh() {
           <>
             <div className="row between" style={{ alignItems: "flex-end", marginBottom: 10 }}>
               <div>
-                <h1 style={{ marginBottom: 0 }}>{name ? name.en : "Listening for recitation"}</h1>
+                <h1 style={{ marginBottom: 0 }}>{name ? name.en : "Follow the Quran"}</h1>
                 {v && <p className="sub" style={{ margin: 0 }}>Surah {v.surah} · Ayah {v.ayah}</p>}
               </div>
               {name?.ar && <span className="ar ar-lg" lang="ar" style={{ color: "var(--blue)" }}>{name.ar}</span>}
             </div>
             <StatusRow />
+            <div className="live-metrics" aria-label="Reading status">
+              <div><span>Recent ayahs</span><strong>{history.length + (v ? 1 : 0)}</strong></div>
+              <div><span>Reading</span><strong>{reading === "both" ? "Arabic + EN" : reading === "ar" ? "Arabic" : "English"}</strong></div>
+              <div><span>Recognition</span><strong>{status === "tracking" ? "Tracking" : "Searching"}</strong></div>
+            </div>
             <div style={{ marginTop: 14 }}>
               <Seg<Reading> label="Reading language" value={reading} onChange={(r) => set({ reading: r })} options={[{ v: "ar", l: "Arabic" }, { v: "both", l: "Both" }, { v: "en", l: "English" }]} />
             </div>
@@ -68,18 +80,19 @@ function Taraweeh() {
             <section className="blob" style={{ marginTop: 22, opacity: status === "uncertain" ? 0.75 : 1 }} aria-label="Current ayah">
               <span className="blob-badge" aria-hidden="true"><Icon name="book" size={24} /></span>
               {!v ? (
-                <div className="stack" aria-busy="true">
-                  <div className="skeleton" style={{ height: 34, width: "80%", marginLeft: "auto" }} />
-                  <div className="skeleton" style={{ height: 34, width: "60%", marginLeft: "auto" }} />
-                  <div className="skeleton" style={{ height: 16, width: "90%", marginTop: 10 }} />
+                <div className="reader-ready" aria-live="polite">
+                  <span className="reader-emblem"><Icon name="book" size={42} /></span>
+                  <p className="eyebrow">Live Quran reader</p>
+                  <h2>{s.mic === "on" || s.audio?.status === "listening" ? "Listening for a verse" : "Ready to follow"}</h2>
+                  <p>Start listening with your phone or paired watch. The matching Arabic ayah and its English meaning will appear here as the imam recites.</p>
                 </div>
               ) : (
                 <>
                   {reading !== "en" && (
                     <p className="ar ar-xl" lang="ar" style={{ margin: 0 }}>
-                      {words.map((w, i) => (
-                        <span key={i} className={`word ${i < v.spoken_word_count - 1 ? "done" : i === v.spoken_word_count - 1 ? "now" : "todo"}`}>
-                          {w}{i < words.length - 1 ? " " : ""}
+                      {words.map(({ word, index }, i) => (
+                        <span key={i} className={`word ${index === null || index < v.spoken_word_count - 1 ? "done" : index === v.spoken_word_count - 1 ? "now" : "todo"}`}>
+                          {word}{i < words.length - 1 ? " " : ""}
                         </span>
                       ))}
                       <span style={{ color: "var(--blue)" }}> ﴿{v.ayah.toLocaleString("ar-EG")}﴾</span>
@@ -92,11 +105,11 @@ function Taraweeh() {
                   )}
                   <div style={{ marginTop: 16 }}>
                     <div className="row between" style={{ marginBottom: 6 }}>
-                      <span className="muted">Word {Math.min(v.spoken_word_count, words.length)} of {words.length}</span>
+                      <span className="muted">Word {Math.min(v.spoken_word_count, wordCount)} of {wordCount}</span>
                       <span className={`pill ${status === "tracking" ? "ok" : "warn"}`}>{status === "tracking" ? <><Icon name="check" size={14} /> Verified</> : "Uncertain"}</span>
                     </div>
-                    <div className="progress" role="progressbar" aria-valuemin={0} aria-valuemax={words.length} aria-valuenow={v.spoken_word_count} aria-label="Recitation progress in this ayah">
-                      <span style={{ width: `${(v.spoken_word_count / words.length) * 100}%` }} />
+                    <div className="progress" role="progressbar" aria-valuemin={0} aria-valuemax={wordCount} aria-valuenow={Math.min(v.spoken_word_count, wordCount)} aria-label="Recitation progress in this ayah">
+                        <span style={{ width: `${wordCount ? Math.min(100, (v.spoken_word_count / wordCount) * 100) : 0}%` }} />
                     </div>
                   </div>
                   {tr && reading !== "ar" && <p className="muted" style={{ margin: "12px 0 0" }}>{tr.translator}, {tr.edition}</p>}
@@ -106,14 +119,16 @@ function Taraweeh() {
 
             <MicDock />
 
+            {!history.length && <section className="section"><div className="section-title"><h2>Reading history</h2></div><div className="card row"><span className="icon-tile"><Icon name="book" /></span><div className="li-body"><span className="li-title">Ayahs you have followed</span><span className="li-sub">Verified verses are collected here as the session progresses.</span></div></div></section>}
+
             {history.length > 0 && (
               <section className="section">
                 <div className="section-title"><h2>Earlier</h2></div>
                 <div className="list">
-                  {history.map((h) => {
+                  {history.map((h, index) => {
                     const t = s.translations[verseKey(h.corpus_version, h.surah, h.ayah)];
                     return (
-                      <div key={`${h.surah}:${h.ayah}`} className="list-item" style={{ display: "block" }}>
+                      <div key={`${h.surah}:${h.ayah}:${index}`} className="list-item" style={{ display: "block" }}>
                         <span className="ts">{surahName(h.surah).en} {h.surah}:{h.ayah}</span>
                         {reading !== "en" && <p className="ar" lang="ar" style={{ fontSize: "1.3rem", margin: "2px 0" }}>{h.arabic}</p>}
                         {reading !== "ar" && t && <p style={{ margin: 0, color: "var(--ink-2)" }}>{t.text}</p>}

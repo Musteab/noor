@@ -34,7 +34,19 @@ export function PrefsProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     try {
       const raw = localStorage.getItem(KEY);
-      if (raw) setPrefs({ ...DEFAULT_PREFS, ...JSON.parse(raw) });
+      if (raw) {
+        const stored = JSON.parse(raw);
+        if (stored && typeof stored === "object") setPrefs({
+          onboarded: typeof stored.onboarded === "boolean" ? stored.onboarded : DEFAULT_PREFS.onboarded,
+          name: typeof stored.name === "string" ? stored.name : "",
+          reading: ["ar", "en", "both"].includes(stored.reading) ? stored.reading : DEFAULT_PREFS.reading,
+          captions: ["original", "english", "both"].includes(stored.captions) ? stored.captions : DEFAULT_PREFS.captions,
+          source: ["phone", "watch"].includes(stored.source) ? stored.source : DEFAULT_PREFS.source,
+          haptics: typeof stored.haptics === "boolean" ? stored.haptics : DEFAULT_PREFS.haptics,
+          textScale: typeof stored.textScale === "number" && stored.textScale >= 0.8 && stored.textScale <= 1.6 ? stored.textScale : DEFAULT_PREFS.textScale,
+          retainTranscript: typeof stored.retainTranscript === "boolean" ? stored.retainTranscript : DEFAULT_PREFS.retainTranscript,
+        });
+      }
     } catch {}
     setReady(true);
   }, []);

@@ -25,13 +25,15 @@ function Khutbah() {
     if (follow && caps.length) end.current?.scrollIntoView({ behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth", block: "end" });
   }, [caps, follow]);
 
-  const lang = caps[0]?.language;
+  const lang = caps[0]?.language?.split("-")[0];
+  const completed = caps.filter((c) => c.final).length;
+  const translated = caps.filter((c) => c.translation).length;
 
   return (
     <>
       <TopBar right={<><DemoBadge />{active && <PairButton />}</>} />
       <main className="page">
-        <p className="eyebrow">Khutbah</p>
+        <p className="eyebrow">Khutbah live</p>
         {!active ? (
           <>
             <h1>Read the sermon live</h1>
@@ -41,6 +43,11 @@ function Khutbah() {
           <>
             <h1>{s.status === "ended" ? "Khutbah ended" : "Live captions"}</h1>
             <StatusRow />
+            <div className="live-metrics" aria-label="Khutbah progress">
+              <div><span>Captions</span><strong>{completed}</strong></div>
+              <div><span>English</span><strong>{translated}</strong></div>
+              <div><span>Summary</span><strong>{s.summaryStatus === "ready" ? "Ready" : s.status === "ended" ? "Preparing" : "At end"}</strong></div>
+            </div>
             <div style={{ marginTop: 14 }}>
               <Seg label="Caption language" value={prefs.captions} onChange={(c) => set({ captions: c })} options={[{ v: "english", l: "English" }, { v: "both", l: "Both" }, { v: "original", l: lang ? LANG[lang] ?? "Original" : "Original" }]} />
             </div>
@@ -65,17 +72,18 @@ function Khutbah() {
                 </label>
               </div>
               {caps.length === 0 ? (
-                <div className="stack" aria-busy="true" style={{ paddingTop: 10 }}>
-                  <div className="skeleton" style={{ height: 14, width: "70%" }} />
-                  <div className="skeleton" style={{ height: 22, width: "95%" }} />
-                  <div className="skeleton" style={{ height: 22, width: "60%" }} />
+                <div className="reader-ready" aria-live="polite">
+                  <span className="reader-emblem"><Icon name="caption" size={42} /></span>
+                  <p className="eyebrow">Live transcript</p>
+                  <h2>{s.mic === "on" || s.audio?.status === "listening" ? "Listening for the khatib" : "Ready to listen"}</h2>
+                  <p>Speech appears here in real time, with English translation alongside it.</p>
                 </div>
               ) : (
                 <div aria-live="polite" aria-relevant="additions text">
                   {caps.map((c) => (
                     <article key={c.id} id={c.id} className={`caption ${c.final ? "" : "partial"}`}>
                       <div className="row between"><span className="ts">{mmss(c.start_ms)}</span>{!c.final && <span className="pill blue"><span className="dot live" /> Live</span>}</div>
-                      {prefs.captions !== "english" && <p className="orig" lang={c.language} dir={c.language === "ar" ? "rtl" : "ltr"} style={{ margin: "4px 0 0", fontSize: prefs.captions === "original" ? "1.2rem" : undefined, color: prefs.captions === "original" ? "var(--ink)" : undefined, fontWeight: prefs.captions === "original" ? 600 : undefined }}>{c.text}</p>}
+                      {prefs.captions !== "english" && <p className="orig" lang={c.language} dir={c.language.startsWith("ar") ? "rtl" : "ltr"} style={{ margin: "4px 0 0", fontSize: prefs.captions === "original" ? "1.2rem" : undefined, color: prefs.captions === "original" ? "var(--ink)" : undefined, fontWeight: prefs.captions === "original" ? 600 : undefined }}>{c.text}</p>}
                       {prefs.captions !== "original" && (c.translation ? <p className="en" lang="en">{c.translation}</p> : <p className="muted" style={{ margin: "4px 0 0" }}>{c.final ? "Translating…" : "Listening…"}</p>)}
                     </article>
                   ))}
@@ -85,6 +93,7 @@ function Khutbah() {
             </section>
 
             {s.status !== "ended" && <MicDock />}
+            {s.status !== "ended" && <section className="section"><div className="section-title"><h2>After the khutbah</h2></div><div className="card row"><span className="icon-tile"><Icon name="spark" /></span><div className="li-body"><span className="li-title">Your sermon summary</span><span className="li-sub">Key lessons and source captions, available when you end the session.</span></div></div></section>}
             <div className="stack" style={{ marginTop: 24 }}>
               <EndButton label="End khutbah and summarise" after={() => router.push("/khutbah/summary")} />
               {s.status === "ended" && s.isDemo && <button className="btn btn-secondary" onClick={() => s.start("khutbah")}>Start a new demo khutbah</button>}

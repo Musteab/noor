@@ -82,7 +82,7 @@ private val ErrBg = Color(0xFFFBE9E7)
 
 private data class Pill(val text: String, val fg: Color, val bg: Color, val edge: Color)
 
-private val Modes = listOf("prayer" to "Prayer", "taraweeh" to "Taraweeh", "khutbah" to "Khutbah")
+private val Modes = listOf("prayer" to "Prayer cues", "taraweeh" to "Quran reading", "khutbah" to "Khutbah live")
 
 @Composable
 fun NoorTheme(content: @Composable () -> Unit) = MaterialTheme(
@@ -173,7 +173,7 @@ private fun LiveContent(state: LiveState, onToggleMic: () -> Unit, onStop: () ->
         CueRing(state)
         Status(state, Modifier.align(Alignment.TopCenter).padding(top = 22.dp))
         Crossfade(state.cue, Modifier.padding(horizontal = 32.dp).padding(bottom = 22.dp), label = "cue") { cue ->
-            if (cue != null) CueText(cue) else Waiting(state)
+            if (cue != null && (state.mode == "prayer" || state.demo)) CueText(cue) else Waiting(state)
         }
         Row(
             Modifier.align(Alignment.BottomCenter).padding(bottom = 20.dp),
@@ -222,12 +222,16 @@ private fun CueText(cue: CueEvent) = Column(
     Modifier.fillMaxWidth().semantics { liveRegion = LiveRegionMode.Assertive },
     horizontalAlignment = Alignment.CenterHorizontally,
 ) {
-    val arabicSize = if (cue.arabic.length > 12) 22.sp else 34.sp
+    val label = when (cue.cue) {
+        Cue.TAKBIR -> "Prayer transition"
+        Cue.SAMI -> "Rise from ruku"
+        Cue.TASLIM -> "Closing salam"
+    }
     Text(
-        cue.arabic, color = Ink, fontSize = arabicSize, lineHeight = arabicSize * 1.3f,
+        label, color = Ink, fontSize = 27.sp, lineHeight = 32.sp,
         fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
     )
-    Text(cue.english, color = Ink, fontSize = 16.sp, lineHeight = 19.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+    Text(cue.cue.spoken, color = Ink3, fontSize = 13.sp, lineHeight = 17.sp, textAlign = TextAlign.Center)
 }
 
 @Composable
@@ -236,7 +240,7 @@ private fun Waiting(state: LiveState) = Column(
 ) {
     val mode = if (state.demo) "Sample cues" else Modes.find { it.first == state.mode }?.second ?: state.mode
     Text(mode, color = Ink, fontSize = 24.sp, fontWeight = FontWeight.Bold)
-    Text(
+    if (state.mode == "prayer" || state.demo || state.message != null || !state.connected) Text(
         when {
             state.message != null -> state.message
             state.demo || state.connected -> "Waiting for the next cue"
