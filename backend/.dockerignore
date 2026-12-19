@@ -1,0 +1,9 @@
+.venv
+__pycache__
+**/__pycache__
+*.pyc
+.env
+.env.*
+noor_ai/tests
+noor_recognition/tests
+noor_recognition/data/local

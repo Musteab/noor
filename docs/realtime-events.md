@@ -1,15 +1,20 @@
-# Real-time session contract (proposed, v1)
+# Real-time session contract (v1)
 
 A private session belongs to one worshipper and can have multiple authorized devices. Phone and watch can receive events regardless of which device is capturing sound. The backend assigns ordered sequence numbers, unique event IDs and server timestamps.
 
 ## Connections
 
-- `POST /sessions` creates a session in `prayer`, `taraweeh` or `khutbah` mode.
-- `POST /sessions/{session_id}/pair` exchanges a short-lived pairing code for a scoped device credential.
+- `POST /sessions` creates a session with JSON `{"mode":"prayer","device_type":"watch"}`. Supported modes: `prayer`, `taraweeh`, `khutbah`. Optionally set `language` (`ar-SA` default for prayer/Taraweeh; `ms-MY` default for khutbah) and `target_language` (default `en`).
+- `POST /sessions/{session_id}/pair` exchanges JSON `{"pairing_code":"123456","device_type":"phone"}` for a scoped device credential. A client that only knows the pairing code can use `POST /sessions/pair` with the same body.
+- Create and pair return `session_id`, `device_id`, `token`, `pairing_code`, `pairing_expires_in`, `mode`, `status`, `active_source`, `source_epoch`, `language`, and `target_language`.
+- `GET /sessions/{session_id}` retrieves current session state; `POST /sessions/{session_id}/source` with `{"device_id":"..."}` explicitly switches the microphone; `POST /sessions/{session_id}/end` ends the session and generates the khutbah summary when applicable. These use `Authorization: Bearer <token>`.
 - `WSS /ws/sessions/{session_id}/events` carries JSON updates to all authorized devices.
-- `WSS /ws/sessions/{session_id}/audio` receives binary PCM audio from the active source. The source sends an authenticated start message containing its device ID, sample rate, channels and encoding; subsequent binary messages carry 100 ms audio frames (3,200 bytes at 16 kHz mono PCM16LE).
+- `WSS /ws/sessions/{session_id}/audio` receives binary PCM audio. Both sockets use `Authorization: Bearer <token>` for native devices or `?token=<token>` for browser clients.
+- The first audio message is `{"type":"audio.start","device_id":"...","sample_rate":16000,"channels":1,"encoding":"pcm_s16le"}`. Subsequent binary messages carry 100 ms audio frames (3,200 bytes at 16 kHz, mono, signed 16-bit little-endian PCM). Send `{"type":"audio.stop"}` to stop audio and flush final transcription.
 
-An active audio source is selected on the session. Handing over increments the source epoch and invalidates older uploads. Devices use the source epoch for status; the server binds audio connections to the same epoch.
+An explicit `audio.start` claims the microphone and stops an earlier source before opening the new speech stream. Handing over increments the source epoch and invalidates older uploads. Devices use the source epoch for status; the server binds audio connections to the same epoch. A duplicate connection from the same device is rejected.
+
+Staging base: `https://dojop9o5y6m1a.cloudfront.net`; WebSocket base: `wss://dojop9o5y6m1a.cloudfront.net`. `GET /health` returns a health response once deployed. A fresh event connection supplies retained captions and Quran/summary state, followed by the current session and microphone state; it never replays historical prayer cues.
 
 ## Event envelope
 

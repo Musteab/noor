@@ -1,6 +1,6 @@
 # NOOR backend
 
-FastAPI service planned for AWS ECS on Fargate, serving personal sessions over HTTPS and WSS.
+FastAPI service for AWS ECS on Fargate, serving personal sessions over HTTPS and WSS.
 
 ## Processing responsibilities
 
@@ -12,3 +12,18 @@ FastAPI service planned for AWS ECS on Fargate, serving personal sessions over H
 - Session continuity, retention choices, reconnect behavior, latency metrics and diagnostics.
 
 Use the [architecture](../docs/architecture.md) and [real-time event contract](../docs/realtime-events.md).
+
+## Run locally
+
+```bash
+cd backend
+uv venv --python 3.12 .venv
+uv pip install --python .venv/bin/python -r requirements.txt
+.venv/bin/python -m noor_recognition.fetch_corpus
+AWS_PROFILE=noor-hackathon AWS_REGION=ap-southeast-1 \
+  .venv/bin/uvicorn noor_server.app:app --host 0.0.0.0 --port 8000 --no-access-log --log-level warning
+```
+
+The API uses the AWS credential chain, Amazon Transcribe's Singapore streaming endpoint, the locally indexed Quran corpus, and Bedrock Claude Haiku 4.5 for the khutbah translation and summary. Set `WEB_ORIGIN` to the frontend origin when deploying. The API uses scoped device credentials, keeps data in memory and routes all device connections to one task for the demo. It limits concurrent audio streams and aggregate audio duration to prevent unintended sustained usage.
+
+For development, set `NOOR_DEMO_ENABLED=1` to allow authenticated `POST /sessions/{session_id}/demo` with a typed test segment such as `{"text":"الله أكبر","confidence":0.99}`. This bypasses the microphone, marks prayer cues as demo and is disabled by default. Actual live audio uses the WebSocket endpoint in the event contract.
