@@ -36,7 +36,7 @@ export function useStart() {
 const GUIDE_TEXT = {
   prayer: "Tap the mic after starting. NOOR listens for takbir, rising from ruku and the closing salam, then shows the words and sends a distinct vibration for each cue.",
   taraweeh: "Tap the mic during night prayers to see the ayah the imam is reciting. Choose a surah if you know it, or let NOOR find it as you listen.",
-  khutbah: "Tap the mic as the imam begins the Friday sermon. Follow live Malay captions with English translation, then end the session for an AI summary.",
+  khutbah: "Tap the mic as the imam begins the Friday sermon. NOOR recognizes Malay and Arabic automatically, labels each line and translates it to English. If a long Arabic passage comes through poorly, choose Arabic under Khatib speaking, then Auto again after it. End the session for an AI summary.",
 };
 
 export function StartPanel({ mode }: { mode: Mode }) {
