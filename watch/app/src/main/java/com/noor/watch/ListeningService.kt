@@ -33,7 +33,6 @@ import okhttp3.WebSocketListener
 import okio.ByteString.Companion.toByteString
 import org.json.JSONException
 import org.json.JSONObject
-import kotlin.math.abs
 import kotlin.math.min
 
 data class LiveState(
@@ -42,7 +41,7 @@ data class LiveState(
     val connected: Boolean = false,
     /** The wearer chose this watch as the microphone. */
     val watchMic: Boolean = false,
-    /** Audio is really being captured and sent right now. */
+    /** The server accepted this watch as the source and unmuted audio is being sent right now. */
     val capturing: Boolean = false,
     val phoneListening: Boolean = false,
     val mode: String = "prayer",
@@ -72,13 +71,24 @@ class ListeningService : Service() {
     private var gate = CueGate("")
     private var events: WebSocket? = null
     private var audio: WebSocket? = null
+    private var audioOpen = false
     private var mic: Mic? = null
     private var eventTries = 0
     private var audioTries = 0
-    private var epoch = -1
+    private var wifiRequested = false
+    private var sessionActive = false
+    private var activeSource = ""
+    /** Follow the server's choice of microphone once, when the session opens. */
+    private var autoMic = false
+    /** The wearer asked for the watch microphone and the server has not confirmed it yet. */
+    private var claiming = false
     private var clockOffset = 0L
     private val connectEvents = Runnable { openEvents() }
-    private val connectAudio = Runnable { openAudio() }
+    private val connectAudio = Runnable {
+        // audio.start takes the microphone from any other device, so only send it for a source we still own.
+        val owned = live.value.connected && activeSource == session?.deviceId
+        if (live.value.watchMic && audio == null && sessionActive && (claiming || owned)) openAudio()
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -102,16 +112,19 @@ class ListeningService : Service() {
         getSystemService(ConnectivityManager::class.java).requestNetwork(
             NetworkRequest.Builder().addTransportType(NetworkCapabilities.TRANSPORT_WIFI).build(), wifiCallback,
         )
+        wifiRequested = true
+        autoMic = useMic
         session = saved
         gate = CueGate(saved?.sessionId ?: DEMO)
         live.value = LiveState(
-            running = true, demo = demo, watchMic = useMic,
-            mode = saved?.mode ?: "prayer", pairingCode = saved?.pairingCode.orEmpty(),
+            running = true, demo = demo, mode = saved?.mode ?: "prayer",
             message = if (demo || useMic) null else "Microphone not allowed",
         )
-        if (demo) playDemo(0) else {
-            openEvents()
-            if (useMic) openAudio()
+        if (demo) playDemo(0) else openEvents()
+        val codeLeft = (saved?.pairingExpiresAt ?: 0) - System.currentTimeMillis()
+        if (codeLeft > 0) {
+            live.update { it.copy(pairingCode = saved!!.pairingCode) }
+            main.postDelayed({ live.update { it.copy(pairingCode = "") } }, codeLeft)
         }
     }
 
@@ -128,9 +141,10 @@ class ListeningService : Service() {
         events = http.newWebSocket(SessionApi.socket(session ?: return, "events"), object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) = ifCurrent(webSocket) {
                 eventTries = 0
-                // Cues expire in about 3 s, so a watch clock that is off by more would silently drop them all.
-                val offset = (response.headers.getDate("Date")?.time ?: 0L) - response.receivedResponseAtMillis
-                clockOffset = if (response.header("Date") != null && abs(offset) > 2000) offset else 0
+                // Cues expire in 3 s, so judge them by the server's clock: a skewed watch would silently drop them.
+                // The Date header is cut to whole seconds, so add half a second to centre the error.
+                clockOffset = response.headers.getDate("Date")
+                    ?.let { it.time + 500 - response.receivedResponseAtMillis } ?: 0
                 live.update { it.copy(connected = true) }
             }
 
@@ -146,6 +160,7 @@ class ListeningService : Service() {
             private fun lost(socket: WebSocket, code: Int?) = ifCurrent(socket) {
                 Log.i(TAG, "events lost code=$code")
                 events = null
+                activeSource = ""
                 live.update { it.copy(connected = false, phoneListening = false) }
                 if (code in REJECTED) end("Session expired. Pair again.")
                 else main.postDelayed(connectEvents, backoff(eventTries++))
@@ -179,23 +194,38 @@ class ListeningService : Service() {
 
             "session.state" -> if (event.text("session_id") == session?.sessionId) onSessionState(payload)
 
-            "audio.state" -> if (event.text("session_id") == session?.sessionId &&
-                payload.text("device_id") != session?.deviceId
-            ) {
-                live.update { it.copy(phoneListening = payload.text("status") == "listening") }
+            "audio.state" -> if (event.text("session_id") == session?.sessionId) {
+                val listening = payload.text("status") == "listening"
+                val mine = payload.text("device_id") == session?.deviceId
+                live.update { it.copy(phoneListening = listening && !mine) }
+                // Record only once the server accepts the source. Audio sent earlier would queue and arrive late.
+                val socket = audio
+                if (listening && mine && audioOpen && socket != null && mic == null) {
+                    mic = Mic(socket).also { it.start() }
+                }
             }
         }
     }
 
     private fun onSessionState(payload: JSONObject) {
-        if (payload.text("status") == "ended") return end("Session ended")
+        val status = payload.text("status")
+        if (status == "ended") return end("Session ended")
+        sessionActive = status == "active"
         val mode = payload.text("mode")
         if (mode.isNotEmpty()) live.update { it.copy(mode = mode) }
-        val newEpoch = payload.optInt("source_epoch", epoch)
-        val source = payload.text("active_source")
-        // A newer epoch owned by another device is a handover: stop recording but keep receiving cues.
-        if (newEpoch > epoch && source.isNotEmpty() && source != session?.deviceId && live.value.watchMic) setMic(false)
-        epoch = maxOf(epoch, newEpoch)
+        activeSource = payload.text("active_source")
+        val mine = activeSource == session?.deviceId
+        if (mine) {
+            claiming = false
+            live.update { it.copy(phoneListening = false) }
+        }
+        if (autoMic) {
+            autoMic = false
+            if (mine) live.update { it.copy(watchMic = true) } else goForeground(false)
+        } else if (!mine && !claiming && live.value.watchMic) {
+            setMic(false) // Another device took over: stop recording but keep receiving cues.
+        }
+        if (!main.hasCallbacks(connectAudio)) connectAudio.run()
     }
 
     // --- Microphone ---
@@ -207,10 +237,13 @@ class ListeningService : Service() {
         if (live.value.demo || on == live.value.watchMic) return
         if (on && !micAllowed()) return live.update { it.copy(message = "Microphone not allowed") }
         live.update { it.copy(watchMic = on, message = null) }
+        autoMic = false
+        claiming = on
         if (on) {
             goForeground(true)
             audioTries = 0
-            openAudio()
+            main.removeCallbacks(connectAudio)
+            connectAudio.run()
         } else {
             closeAudio()
             goForeground(false)
@@ -221,8 +254,8 @@ class ListeningService : Service() {
         val c = session ?: return
         audio = http.newWebSocket(SessionApi.socket(c, "audio"), object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) = ifCurrent(webSocket) {
+                audioOpen = true
                 webSocket.send(SessionApi.audioStart(c))
-                mic = Mic(webSocket).also { it.start() }
             }
 
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
@@ -236,6 +269,7 @@ class ListeningService : Service() {
                 Log.i(TAG, "audio lost")
                 stopMic()
                 audio = null
+                audioOpen = false
                 main.postDelayed(connectAudio, backoff(audioTries++))
             }
 
@@ -257,6 +291,7 @@ class ListeningService : Service() {
         audio?.send(SessionApi.AUDIO_STOP)
         audio?.close(1000, null)
         audio = null
+        audioOpen = false
     }
 
     private inner class Mic(private val socket: WebSocket) : Thread("noor-mic") {
@@ -274,20 +309,20 @@ class ListeningService : Service() {
                 record.startRecording()
                 check(record.recordingState == AudioRecord.RECORDSTATE_RECORDING) { "recorder did not start" }
                 val frame = ByteArray(FRAME_BYTES)
-                var sent = false
+                var count = 0
+                var audible: Boolean? = null
                 while (running) {
                     val read = record.read(frame, 0, FRAME_BYTES)
                     check(read >= 0) { "read error $read" }
                     if (read < FRAME_BYTES) continue
                     // Over 2 s behind: drop audio, because late cues are useless.
                     if (socket.queueSize() < RATE * 2 * 2) socket.send(frame.toByteString())
-                    if (!sent) {
-                        sent = true
-                        main.post {
-                            if (mic === this) {
-                                audioTries = 0
-                                live.update { it.copy(capturing = true) }
-                            }
+                    // Android feeds silence when the system privacy switch or another app blocks the microphone.
+                    if (count++ % 10 == 0) {
+                        val now = record.activeRecordingConfiguration?.isClientSilenced != true
+                        if (now != audible) {
+                            audible = now
+                            main.post { onAudible(now) }
                         }
                     }
                 }
@@ -301,6 +336,14 @@ class ListeningService : Service() {
                 }
             } finally {
                 record?.release()
+            }
+        }
+
+        private fun onAudible(audible: Boolean) {
+            if (mic !== this) return
+            audioTries = 0
+            live.update {
+                it.copy(capturing = audible, message = if (audible) null else "Microphone blocked by the watch")
             }
         }
     }
@@ -318,8 +361,8 @@ class ListeningService : Service() {
         main.removeCallbacksAndMessages(null)
         events?.close(1000, null)
         events = null
-        if (wakeLock.isHeld) {
-            wakeLock.release()
+        if (wakeLock.isHeld) wakeLock.release()
+        if (wifiRequested) {
             getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(wifiCallback)
         }
         live.value = LiveState(message = live.value.message)

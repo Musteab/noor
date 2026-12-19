@@ -14,9 +14,10 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
 
-    <!-- allowBackup=false keeps the session credential inside this app's private storage. -->
+    <!-- Neither backup nor device transfer may copy the session credential out of private storage. -->
     <application
         android:allowBackup="false"
+        android:dataExtractionRules="@xml/data_extraction"
         android:icon="@drawable/ic_launcher"
         android:label="NOOR"
         android:theme="@android:style/Theme.DeviceDefault">

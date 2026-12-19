@@ -108,7 +108,7 @@ fun HomeScreen(
                 Choice("Mode: ${Modes[mode].second}", "Tap to change") { mode = (mode + 1) % Modes.size }
             }
             if (canResume) item { Choice("Resume session", "Use the saved pairing", !busy, onResume) }
-            item { Choice("Join phone session", "Enter session ID and code", !busy, onPair) }
+            item { Choice("Join phone session", "Enter the 6-digit code", !busy, onPair) }
             item { Note("Feel each cue", Muted) }
             Cue.entries.forEach { cue ->
                 item { Choice(cue.spoken, cue.english) { onPreview(cue) } }
