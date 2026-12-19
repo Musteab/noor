@@ -64,6 +64,15 @@ See the [architecture and processing design](docs/architecture.md) and [real-tim
 
 Architecture and product scope after the initial repository setup. Live capture, speech intelligence, watch behavior and AWS infrastructure are planned and require implementation and device validation. Visual design will follow the team's design direction.
 
+## Team
+
+**us us us us**
+
+- Mustafe
+- Ahmed
+- Thant
+- Khaled
+
 ## Collaboration
 
 ```bash
