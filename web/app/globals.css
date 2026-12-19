@@ -175,6 +175,10 @@ button.list-item:hover, a.list-item:hover { background: var(--bg); }
 .sheet-backdrop { position: fixed; inset: 0; background: rgba(24,29,35,0.4); z-index: 70; display: flex; align-items: flex-end; justify-content: center; }
 .sheet { background: var(--white); width: 100%; max-width: 480px; max-height: 94dvh; overflow-y: auto; border-radius: 20px 20px 0 0; padding: 10px 20px calc(20px + env(safe-area-inset-bottom)); }
 .sheet .grab { width: 40px; height: 4px; border-radius: 4px; background: var(--line); margin: 0 auto 16px; }
+.dialog-backdrop { position: fixed; inset: 0; background: rgba(24,29,35,0.45); z-index: 70; display: flex; align-items: center; justify-content: center; padding: 16px; }
+.dialog { position: relative; background: var(--white); width: 100%; max-width: 400px; max-height: calc(100dvh - 32px); overflow-y: auto; border-radius: 22px; padding: 22px 20px 20px; box-shadow: 0 18px 48px rgba(0,0,0,0.22); }
+.dialog-close { position: absolute; top: 12px; right: 12px; z-index: 1; }
+.dialog .stack > .scene-watch { max-width: 140px; }
 
 .code { font-variant-numeric: tabular-nums; font-size: 1.8rem; font-weight: 800; letter-spacing: 0.12em; }
 
