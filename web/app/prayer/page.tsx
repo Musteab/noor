@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { OnboardGate } from "@/components/gate";
+import { CueGuide, SceneArt } from "@/components/guide";
 import { DemoBadge, EndButton, PairButton, StartPanel } from "@/components/session-bits";
 import { Icon, MicDock, Pulses, StatusRow, TabBar, TopBar } from "@/components/ui";
 import { CUES } from "@/lib/events";
@@ -34,6 +35,7 @@ function Prayer() {
           <>
             <StatusRow />
             {!s.isDemo && s.watchSaved && <p className="muted" role="status">Watch saved. Keep Auto-join on in NOOR on your watch.</p>}
+            <MicDock compact />
             <section className={`cue-card ${fresh ? "fresh" : ""}`} style={{ marginTop: 26 }} aria-live="assertive" aria-atomic="true" key={cue?.id ?? "none"}>
               <span className="blob-badge" aria-hidden="true"><Icon name="vibrate" size={24} /></span>
               {cue ? (
@@ -47,20 +49,16 @@ function Prayer() {
                   </div>
                 </>
               ) : (
-                <div style={{ padding: "18px 0" }}>
-                  <p style={{ fontWeight: 700, margin: 0 }}>Waiting for the imam</p>
-                  <p className="muted" style={{ margin: "4px 0 0" }}>Cues will appear here and vibrate {prefs.source === "watch" ? "on your watch" : "on your watch and phone"}.</p>
+                <div className="reader-ready">
+                  <SceneArt scene="prayer" />
+                  <h2>{s.audio?.status === "listening" || s.isDemo ? "Listening for the imam" : "Ready for prayer"}</h2>
+                  <p>{s.audio?.status === "listening" || s.isDemo ? "The next cue will appear here with its vibration pattern." : "Tap the mic to listen on this phone. Pair your watch to feel each cue on your wrist."}</p>
                 </div>
               )}
             </section>
 
-            <MicDock />
-
-            <section className="section">
+            {s.cueLog.length === 0 ? <CueGuide /> : <section className="section">
               <div className="section-title"><h2>This prayer</h2><span className="muted">{s.cueLog.length} {s.cueLog.length === 1 ? "cue" : "cues"}</span></div>
-              {s.cueLog.length === 0 ? (
-                <div className="card" style={{ textAlign: "center" }}><p className="muted" style={{ margin: 0 }}>No cues yet.</p></div>
-              ) : (
                 <ol className="list" style={{ listStyle: "none", padding: 0, margin: 0 }}>
                   {s.cueLog.map((c) => (
                     <li key={c.id} className="list-item">
@@ -72,8 +70,7 @@ function Prayer() {
                     </li>
                   ))}
                 </ol>
-              )}
-            </section>
+            </section>}
             <div className="stack" style={{ marginTop: 24 }}>
               {s.isDemo && <button className="btn btn-secondary" onClick={s.replayDemo}>Replay demo prayer</button>}
               <EndButton />

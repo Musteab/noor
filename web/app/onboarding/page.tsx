@@ -1,7 +1,9 @@
 "use client";
 
-import { useRouter } from "next/navigation";
-import { Suspense, useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { Suspense, useState } from "react";
+import { Tour } from "@/components/tour";
+import { SceneArt } from "@/components/guide";
 import { NoorLogo } from "@/components/logo";
 import { Icon, Pulses, Seg, Switch } from "@/components/ui";
 import type { Reading } from "@/lib/prefs";
@@ -10,29 +12,19 @@ import { CUES } from "@/lib/events";
 
 const STEPS = ["About you", "Reading", "Haptics", "Microphone"];
 
-function Flow() {
+function Flow({ watch }: { watch: boolean }) {
   const router = useRouter();
   const { prefs, set } = usePrefs();
-  const [step, setStep] = useState(0);
-  const [name, setName] = useState("");
+  const [step, setStep] = useState(watch ? 3 : 0);
+  const [name, setName] = useState(prefs.name);
   const [touched, setTouched] = useState(false);
-  const [reading, setReading] = useState<Reading>("both");
-  const [captions, setCaptions] = useState<"original" | "english" | "both">("both");
-  const [haptics, setHaptics] = useState(true);
-  const [scale, setScale] = useState(1);
-  const [source, setSource] = useState<"phone" | "watch">("phone");
+  const [reading, setReading] = useState<Reading>(prefs.reading);
+  const [captions, setCaptions] = useState(prefs.captions);
+  const [haptics, setHaptics] = useState(prefs.haptics);
+  const [scale, setScale] = useState(prefs.textScale);
+  const [source, setSource] = useState(watch ? "watch" as const : prefs.source);
   const [mic, setMic] = useState<"idle" | "ok" | "denied" | "na">("idle");
   const [done, setDone] = useState(false);
-
-  useEffect(() => {
-    const q = new URLSearchParams(window.location.search).get("step");
-    if (q) {
-      setStep(Math.min(3, Number(q)));
-      setSource("watch");
-    }
-    setName(prefs.name);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
 
   const nameErr = name.trim().length > 40 ? "Keep it under 40 characters." : /[<>{}]/.test(name) ? "Please use letters only." : null;
   const canNext = step !== 0 || !nameErr;
@@ -69,7 +61,7 @@ function Flow() {
         <div className="list" style={{ marginTop: 24 }}>
           <div className="list-item"><span className="li-body"><span className="li-sub">Reading</span><span className="li-title">{reading === "both" ? "Arabic and English" : reading === "ar" ? "Arabic" : "English"}</span></span></div>
           <div className="list-item"><span className="li-body"><span className="li-sub">Haptics</span><span className="li-title">{haptics ? "On" : "Off"}</span></span></div>
-          <div className="list-item"><span className="li-body"><span className="li-sub">Microphone</span><span className="li-title">{source === "phone" ? "This phone" : "Galaxy Watch"}</span></span></div>
+          <div className="list-item"><span className="li-body"><span className="li-sub">Microphone</span><span className="li-title">{source === "phone" ? "This phone" : "Wear OS watch"}</span></span></div>
         </div>
         <div style={{ marginTop: "auto", paddingTop: 24 }}>
           <button className="btn btn-primary" onClick={() => router.replace("/home")}>Go to home</button>
@@ -91,6 +83,7 @@ function Flow() {
 
         {step === 0 && (
           <section className="stack" style={{ marginTop: 24, gap: 16 }}>
+            <SceneArt scene="prayer" />
             <div>
               <p className="eyebrow">About you</p>
               <h1>What should we call you?</h1>
@@ -169,7 +162,7 @@ function Flow() {
             <div className="stack" role="radiogroup" aria-label="Microphone source">
               {([
                 ["phone", "phone", "This phone", "Best for Taraweeh and khutbah reading"],
-                ["watch", "watch", "Galaxy Watch", "Best during prayer when your phone is away"],
+                ["watch", "watch", "Wear OS watch", "Best during prayer when your phone is away"],
               ] as const).map(([v, ic, t, d]) => (
                 <button key={v} className="option" role="radio" aria-checked={source === v} onClick={() => setSource(v)}>
                   <span className="icon-tile"><Icon name={ic} /></span>
@@ -208,6 +201,14 @@ function Flow() {
   );
 }
 
+function OnboardingContent() {
+  const params = useSearchParams();
+  const { ready } = usePrefs();
+  const watch = params.get("step") === "3";
+  if (!watch && !params.has("setup")) return <Tour />;
+  return ready ? <Flow watch={watch} /> : null;
+}
+
 export default function Onboarding() {
-  return <Suspense><Flow /></Suspense>;
+  return <Suspense><OnboardingContent /></Suspense>;
 }

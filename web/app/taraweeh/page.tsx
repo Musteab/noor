@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { OnboardGate } from "@/components/gate";
+import { SceneArt } from "@/components/guide";
 import { DemoBadge, EndButton, PairButton, StartPanel } from "@/components/session-bits";
 import { Icon, MicDock, Seg, StatusRow, TabBar, TopBar, useToast } from "@/components/ui";
 import type { QuranMatchPayload } from "@/lib/events";
@@ -113,8 +114,7 @@ function Taraweeh() {
               <span className="blob-badge" aria-hidden="true"><Icon name="book" size={24} /></span>
               {!v ? (
                 <div className="reader-ready" aria-live="polite">
-                  <span className="reader-emblem"><Icon name="book" size={42} /></span>
-                  <p className="eyebrow">Live Quran reader</p>
+                  {!listening && <SceneArt scene="taraweeh" />}
                   <h2>{listening ? "Listening for a verse" : "Ready to follow"}</h2>
                   <p>{listening ? "The Arabic ayah and its English meaning will appear once the words match." : "Start listening on your phone or paired watch. If you know the surah, select it above."}</p>
                 </div>

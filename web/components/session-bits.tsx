@@ -6,6 +6,7 @@ import type { Mode } from "@/lib/events";
 import { usePrefs } from "@/lib/prefs";
 import { useSession } from "@/lib/session";
 import { Icon, Sheet, useToast } from "./ui";
+import { CueGuide, Example, SceneArt } from "./guide";
 
 export const MODE_INFO: Record<Mode, { title: string; blurb: string; icon: "vibrate" | "book" | "caption"; href: string }> = {
   prayer: { title: "Prayer", blurb: "Cues for takbir, rising and salam, as vibration and text.", icon: "vibrate", href: "/prayer" },
@@ -32,22 +33,43 @@ export function useStart() {
   return { go, busy };
 }
 
+const GUIDE_TEXT = {
+  prayer: "Tap the mic after starting. NOOR listens for takbir, rising from ruku and the closing salam, then shows the words and sends a distinct vibration for each cue.",
+  taraweeh: "Tap the mic during night prayers to see the ayah the imam is reciting. Choose a surah if you know it, or let NOOR find it as you listen.",
+  khutbah: "Tap the mic as the imam begins the Friday sermon. Follow live Malay captions with English translation, then end the session for an AI summary.",
+};
+
 export function StartPanel({ mode }: { mode: Mode }) {
   const { go, busy } = useStart();
   const s = useSession();
   const info = MODE_INFO[mode];
   return (
-    <section className="card soft stack" style={{ marginTop: 16, padding: 20 }}>
-      <span className="icon-tile" style={{ background: "var(--white)" }}><Icon name={info.icon} /></span>
-      <div>
-        <h2 style={{ fontSize: "1.25rem" }}>Start a {info.title.toLowerCase()} session</h2>
-        <p className="sub">{info.blurb}</p>
-      </div>
-      {s.error && <div className="banner err" role="alert"><Icon name="alert" size={18} /> {s.error}</div>}
-      <button className="btn btn-primary" onClick={() => go(mode)} disabled={busy === mode}>
-        {busy === mode ? "Starting…" : `Start ${info.title}`}
-      </button>
-    </section>
+    <>
+      <section className="mode-intro">
+        <SceneArt scene={mode} />
+        <div className="mode-instructions">
+          <p className="sub">{GUIDE_TEXT[mode]}</p>
+          {s.error && <div className="banner err" role="alert"><Icon name="alert" size={18} /> {s.error}</div>}
+          <button className="btn btn-primary" onClick={() => go(mode)} disabled={busy === mode}>
+            <Icon name={info.icon} size={20} />
+            {busy === mode ? "Starting…" : `Start ${info.title}`}
+          </button>
+        </div>
+      </section>
+      {mode === "prayer" ? <CueGuide /> : (
+        <section className="section stack">
+          <h2>{mode === "taraweeh" ? "Arabic and English together" : "From speech to captions"}</h2>
+          <div className="example"><Example scene={mode} /></div>
+          <div className="row mode-tip">
+            <span className="icon-tile"><Icon name={mode === "taraweeh" ? "book" : "spark"} /></span>
+            <span>
+              <span className="li-title">{mode === "taraweeh" ? "Missed an ayah?" : "After the sermon"}</span>
+              <span className="li-sub">{mode === "taraweeh" ? "Scroll down during the session to revisit earlier ayahs and their translations." : "Tap a summary point to check the original captions."}</span>
+            </span>
+          </div>
+        </section>
+      )}
+    </>
   );
 }
 
@@ -63,9 +85,9 @@ export function PairButton() {
       </button>
       <Sheet open={open} onClose={() => setOpen(false)} label="Pair your watch">
         <div className="stack" style={{ textAlign: "center" }}>
-          <span className="icon-tile" style={{ margin: "0 auto" }}><Icon name="watch" /></span>
-          <h2 style={{ fontSize: "1.25rem" }}>Pair your Galaxy Watch</h2>
-          <p className="sub">Open NOOR on your watch and enter this code. It expires in 10 minutes.</p>
+          <SceneArt scene="watch" />
+          <h2 style={{ fontSize: "1.25rem" }}>Pair your watch</h2>
+          <p className="sub">On your Wear OS watch, open NOOR and tap Join phone session. Enter this code within 10 minutes.</p>
           <div className="card" style={{ padding: 18 }}>
             <span className="code" aria-label={`Pairing code ${s.pairingCode?.split("").join(" ")}`}>{s.pairingCode}</span>
           </div>
@@ -110,7 +132,7 @@ export function JoinWatchSession() {
         <span className="icon-tile"><Icon name="watch" /></span>
         <span style={{ flex: 1 }}>
           <span className="o-title">Join my watch</span>
-          <span className="o-sub">Started on your Galaxy Watch? Enter the code it shows.</span>
+          <span className="o-sub">Started on your Wear OS watch? Enter the code it shows.</span>
         </span>
         <Icon name="chevron" />
       </button>

@@ -61,7 +61,7 @@ function Home() {
           <div className="list">
             <div className="list-item">
               <span className="icon-tile"><Icon name={prefs.source === "watch" ? "watch" : "phone"} /></span>
-              <span className="li-body"><span className="li-sub">Microphone</span><span className="li-title">{prefs.source === "watch" ? "Galaxy Watch" : "This phone"}</span></span>
+              <span className="li-body"><span className="li-sub">Microphone</span><span className="li-title">{prefs.source === "watch" ? "Wear OS watch" : "This phone"}</span></span>
             </div>
             <div className="list-item">
               <span className="icon-tile"><Icon name="globe" /></span>
