@@ -33,7 +33,8 @@ function Prayer() {
         ) : (
           <>
             <StatusRow />
-            <section className={`cue-card ${fresh ? "fresh" : ""}`} style={{ marginTop: 16 }} aria-live="assertive" aria-atomic="true" key={cue?.id ?? "none"}>
+            <section className={`cue-card ${fresh ? "fresh" : ""}`} style={{ marginTop: 26 }} aria-live="assertive" aria-atomic="true" key={cue?.id ?? "none"}>
+              <span className="blob-badge" aria-hidden="true"><Icon name="vibrate" size={24} /></span>
               {cue ? (
                 <>
                   <span className={`pill ${fresh ? "blue" : ""}`}>{fresh ? <><Icon name="vibrate" size={14} /> {prefs.haptics ? "Vibrating now" : "Cue detected"}</> : "Last cue"}</span>

@@ -99,5 +99,5 @@ export function EndButton({ label = "End session", after }: { label?: string; af
 export function DemoBadge() {
   const s = useSession();
   if (!s.isDemo) return null;
-  return <span className="pill warn" title="Fixture mode: scripted events, not live audio">Demo data</span>;
+  return <span className="pill demo" title="Fixture mode: scripted events, not live audio">Demo data</span>;
 }

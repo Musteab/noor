@@ -65,7 +65,8 @@ function Taraweeh() {
               )}
             </div>
 
-            <section className="card" style={{ marginTop: 12, padding: "20px 18px", opacity: status === "uncertain" ? 0.75 : 1 }} aria-label="Current ayah">
+            <section className="blob" style={{ marginTop: 22, opacity: status === "uncertain" ? 0.75 : 1 }} aria-label="Current ayah">
+              <span className="blob-badge" aria-hidden="true"><Icon name="book" size={24} /></span>
               {!v ? (
                 <div className="stack" aria-busy="true">
                   <div className="skeleton" style={{ height: 34, width: "80%", marginLeft: "auto" }} />

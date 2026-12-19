@@ -2,7 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
-import { Icon, Pulses, Seg, Switch, TopBar } from "@/components/ui";
+import { NoorLogo } from "@/components/logo";
+import { Icon, Pulses, Seg, Switch } from "@/components/ui";
 import type { Reading } from "@/lib/prefs";
 import { usePrefs } from "@/lib/prefs";
 import { CUES } from "@/lib/events";
@@ -58,10 +59,12 @@ function Flow() {
   if (done) {
     return (
       <main className="page" style={{ display: "flex", flexDirection: "column", paddingTop: 60, paddingBottom: 28 }}>
-        <span className="icon-tile" style={{ width: 64, height: 64, borderRadius: 18, background: "var(--ok-bg)", color: "var(--ok)" }}>
-          <Icon name="check" size={32} stroke={2.5} />
-        </span>
-        <h1 style={{ marginTop: 20 }}>{name.trim() ? `You're all set, ${name.trim().split(" ")[0]}.` : "You're all set."}</h1>
+        <div className="blob" style={{ textAlign: "center", padding: "40px 22px 30px", marginTop: 10 }}>
+          <span className="blob-badge"><Icon name="check" size={26} stroke={2.5} /></span>
+          <div style={{ display: "grid", placeItems: "center" }}><NoorLogo height={44} hop="loop" /></div>
+          <p className="sub" style={{ marginTop: 14 }}>Setup complete</p>
+        </div>
+        <h1 style={{ marginTop: 24 }}>{name.trim() ? `You're all set, ${name.trim().split(" ")[0]}.` : "You're all set."}</h1>
         <p className="sub">NOOR is ready. Start a session when you arrive at the masjid, and keep your phone or watch close.</p>
         <div className="list" style={{ marginTop: 24 }}>
           <div className="list-item"><span className="li-body"><span className="li-sub">Reading</span><span className="li-title">{reading === "both" ? "Arabic and English" : reading === "ar" ? "Arabic" : "English"}</span></span></div>
@@ -77,11 +80,14 @@ function Flow() {
 
   return (
     <>
-      <TopBar back={step === 0 ? "/welcome" : () => setStep(step - 1)} title="Back" right={<span className="muted">Step {step + 1} of {STEPS.length}</span>} />
-      <main className="page" style={{ display: "flex", flexDirection: "column", paddingBottom: 28 }}>
-        <div className="progress" role="progressbar" aria-valuemin={1} aria-valuemax={STEPS.length} aria-valuenow={step + 1} aria-label={`Setup progress, ${STEPS[step]}`}>
+      <header className="topbar" style={{ display: "grid", gridTemplateColumns: "48px 1fr 48px", alignItems: "center" }}>
+        <button className="close-btn" onClick={() => (step === 0 ? router.push("/welcome") : setStep(step - 1))} aria-label={step === 0 ? "Back to welcome" : "Previous step"}><Icon name="back" size={20} /></button>
+        <div className="step-bar" role="progressbar" aria-valuemin={1} aria-valuemax={STEPS.length} aria-valuenow={step + 1} aria-label={`Step ${step + 1} of ${STEPS.length}, ${STEPS[step]}`}>
           <span style={{ width: `${((step + 1) / STEPS.length) * 100}%` }} />
         </div>
+        <span />
+      </header>
+      <main className="page" style={{ display: "flex", flexDirection: "column", paddingBottom: 28 }}>
 
         {step === 0 && (
           <section className="stack" style={{ marginTop: 24, gap: 16 }}>

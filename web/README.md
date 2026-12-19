@@ -38,6 +38,10 @@ The phone microphone needs a secure context. On a real phone either open the dep
 
 Haptics fire through `navigator.vibrate` only for fresh, unexpired `prayer.cue` events, never on replay. Mic state on screen comes from `audio.state`, so a stopped or disconnected mic never looks like it is listening.
 
+## Brand
+
+`components/logo.tsx` is the NOOR wordmark traced to vector from the brand logo. The blue O is a separate group: it hops once when a page loads, loops on the welcome and setup screens, and stays still when reduced motion is on. The layout follows the Atoms iOS app on Mobbin (splash wordmark, thin step bar, soft blob cards, pill buttons and a floating pill tab bar) in NOOR's white and light blue.
+
 ## Accessibility
 
 Touch targets are at least 44 px, Arabic is set right-to-left in Amiri at large sizes, text size can be raised to 130%, every status has a text label as well as colour, live regions announce cues and captions, dialogs trap Escape and return focus, and `prefers-reduced-motion` turns off animation.

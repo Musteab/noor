@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { useSession } from "@/lib/session";
+import { NoorLogo } from "./logo";
 
 type IconName = "home" | "pray" | "book" | "mic" | "stop" | "gear" | "back" | "watch" | "phone" | "caption" | "spark" | "check" | "alert" | "wifi" | "vibrate" | "globe" | "chevron" | "text";
 const PATHS: Record<IconName, string> = {
@@ -35,9 +36,8 @@ export function Icon({ name, size = 22, stroke = 2 }: { name: IconName; size?: n
   );
 }
 
-export function Logo({ height = 22 }: { height?: number }) {
-  // eslint-disable-next-line @next/next/no-img-element
-  return <img src="/noor-wordmark.png" alt="NOOR" className="logo" style={{ height }} />;
+export function Logo({ height = 22, hop = "once" }: { height?: number; hop?: "none" | "once" | "loop" }) {
+  return <NoorLogo height={height} hop={hop} />;
 }
 
 export function TopBar({ back, title, right }: { back?: string | boolean | (() => void); title?: string; right?: React.ReactNode }) {
