@@ -9,10 +9,7 @@ import org.json.JSONObject
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
-/*
- * docs/realtime-events.md names the endpoints but not the request/response JSON, auth or audio start message.
- * Every assumption about those lives in this file. Change it here when backend issue 1 publishes them.
- */
+/* Request, response and auth format from docs/realtime-events.md. */
 
 data class Credentials(
     val sessionId: String,
@@ -20,6 +17,7 @@ data class Credentials(
     val token: String,
     val mode: String,
     val pairingCode: String,
+    val pairingExpiresAt: Long,
 )
 
 val http: OkHttpClient = OkHttpClient.Builder()
@@ -27,11 +25,15 @@ val http: OkHttpClient = OkHttpClient.Builder()
     .pingInterval(8, TimeUnit.SECONDS) // Detects a dead Wi-Fi link that never closes the socket.
     .build()
 
-object SessionApi {
-    fun create(mode: String) = post("/sessions", JSONObject().put("mode", mode), mode)
+/** Carries text that is fit to show on the watch, unlike raw socket errors. */
+class ServerException(message: String) : IOException(message)
 
-    fun pair(sessionId: String, code: String) =
-        post("/sessions/$sessionId/pair", JSONObject().put("pairing_code", code), "prayer")
+object SessionApi {
+    fun create(mode: String) = post("/sessions", JSONObject().put("mode", mode))
+
+    /** The phone already shows this code, so the watch does not repeat it. */
+    fun pair(code: String) =
+        post("/sessions/pair", JSONObject().put("pairing_code", code)).copy(pairingCode = "", pairingExpiresAt = 0)
 
     fun socket(c: Credentials, channel: String): Request = Request.Builder()
         .url("${BuildConfig.BASE_URL}/ws/sessions/${c.sessionId}/$channel")
@@ -44,19 +46,21 @@ object SessionApi {
 
     const val AUDIO_STOP = """{"type":"audio.stop"}"""
 
-    private fun post(path: String, body: JSONObject, mode: String): Credentials {
+    private fun post(path: String, body: JSONObject): Credentials {
         body.put("device_type", "watch")
         val request = Request.Builder().url(BuildConfig.BASE_URL + path)
             .post(body.toString().toRequestBody("application/json".toMediaType())).build()
         return http.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) throw IOException("Server error ${response.code}")
+            if (response.code == 404) throw ServerException("Code is wrong or expired")
+            if (!response.isSuccessful) throw ServerException("Server error ${response.code}")
             val json = JSONObject(response.body!!.string())
             Credentials(
                 sessionId = json.getString("session_id"),
                 deviceId = json.getString("device_id"),
                 token = json.getString("token"),
-                mode = json.text("mode").ifEmpty { mode },
+                mode = json.getString("mode"),
                 pairingCode = json.text("pairing_code"),
+                pairingExpiresAt = System.currentTimeMillis() + json.optLong("pairing_expires_in") * 1000,
             )
         }
     }
@@ -69,11 +73,12 @@ class CredentialStore(context: Context) {
     fun load(): Credentials? {
         fun get(key: String) = prefs.getString(key, "")!!
         return if (get("token").isEmpty()) null
-        else Credentials(get("session"), get("device"), get("token"), get("mode"), get("code"))
+        else Credentials(get("session"), get("device"), get("token"), get("mode"), get("code"), prefs.getLong("expires", 0))
     }
 
     fun save(c: Credentials) = prefs.edit().putString("session", c.sessionId).putString("device", c.deviceId)
-        .putString("token", c.token).putString("mode", c.mode).putString("code", c.pairingCode).apply()
+        .putString("token", c.token).putString("mode", c.mode).putString("code", c.pairingCode)
+        .putLong("expires", c.pairingExpiresAt).apply()
 
     fun clear() = prefs.edit().clear().apply()
 }

@@ -40,20 +40,21 @@ Only debug builds allow plain `http`.
 ## Use
 
 - **Start listening** creates a session with the watch as microphone and shows the pairing code for the phone.
-- **Join phone session** takes the session ID, a space, then the pairing code.
+- **Join phone session** takes the 6-digit code shown on the phone. The phone keeps the microphone until you switch.
 - **Feel each cue** previews the three vibrations without a session.
 - **Play demo** loops sample cues through the real event path. It is marked DEMO and uses no microphone.
 - During a session, the microphone button hands capture to the phone or takes it back. Cues keep arriving either way.
 
-## Assumptions to confirm with the backend
+## Backend contract
 
-`docs/realtime-events.md` does not define these yet. They all live in `SessionApi.kt`.
+The app follows the [real-time event contract](../docs/realtime-events.md) published with the session service. Requests, responses and auth live in `SessionApi.kt`.
 
-- `POST /sessions` takes `{"mode", "device_type": "watch"}`.
-- `POST /sessions/{id}/pair` takes `{"pairing_code", "device_type": "watch"}`.
-- Both return `session_id`, `device_id`, `token`, and optionally `mode` and `pairing_code`.
-- Both WebSockets authenticate with `Authorization: Bearer <token>`. HTTP 401, 403, 404 or 410 on the event socket means the session is gone.
-- Audio starts with `{"type": "audio.start", "device_id", "sample_rate": 16000, "channels": 1, "encoding": "pcm_s16le"}`, which also claims the microphone. It stops with `{"type": "audio.stop"}`.
-- `active_source` in `session.state` is a device ID. A higher `source_epoch` owned by another device stops watch capture.
+- `audio.start` takes the microphone from any other device. The watch sends it only when the wearer chooses the watch microphone, or to resume a source the server still assigns to it.
+- "Listening" appears only after the server accepts the watch as the source and unmuted audio is being sent.
+- Cue expiry is judged by the server's clock, taken from the `Date` header when the event socket opens.
 
-Use the [real-time event contract](../docs/realtime-events.md).
+## Test status
+
+`media/watch-emulator-demo.mp4` is a silent 31-second screen recording from a Wear OS 5 emulator, not a physical watch. Synthetic Arabic speech was fed into the emulator's microphone and recognized by the live staging backend.
+
+Still to check on a physical Galaxy Watch 7: installation, real microphone pickup, how the vibrations feel, screen-off behavior, Wi-Fi reconnect and handover to the phone.

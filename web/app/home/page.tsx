@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { OnboardGate } from "@/components/gate";
-import { DemoBadge, MODE_INFO, useStart } from "@/components/session-bits";
+import { DemoBadge, JoinWatchSession, MODE_INFO, useStart } from "@/components/session-bits";
 import { Icon, TabBar, TopBar } from "@/components/ui";
 import type { Mode } from "@/lib/events";
 import { usePrefs } from "@/lib/prefs";
@@ -51,6 +51,7 @@ function Home() {
               </button>
             );
           })}
+          {!live && <JoinWatchSession />}
         </div>
 
         <section className="section">

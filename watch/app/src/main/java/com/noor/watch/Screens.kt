@@ -18,7 +18,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -42,7 +44,10 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -60,20 +65,30 @@ import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.ScreenScaffold
 import androidx.wear.compose.material3.Text
 
-private val Light = Color(0xFFFFC76B)
-private val Ink = Color(0xFF2A1B00)
-private val Paper = Color(0xFFFFF6E6)
-private val Muted = Color(0xFFC9BFAF)
-private val Surface = Color(0xFF26221B)
-private val Alert = Color(0xFFFF9B8A)
+// Same tokens as the phone app (web/app/globals.css), so both devices read as one product.
+private val Blue = Color(0xFF0274A9)
+private val Blue100 = Color(0xFFD4EAF6)
+private val Blue50 = Color(0xFFEBF5FB)
+private val Bg = Color(0xFFF2F7FB)
+private val White = Color(0xFFFFFFFF)
+private val Ink = Color(0xFF181D23)
+private val Ink2 = Color(0xFF4C5966)
+private val Ink3 = Color(0xFF6B7783)
+private val Line = Color(0xFFDCE6ED)
+private val Ok = Color(0xFF157347)
+private val OkBg = Color(0xFFE5F4EC)
+private val Err = Color(0xFFB8322B)
+private val ErrBg = Color(0xFFFBE9E7)
+
+private data class Pill(val text: String, val fg: Color, val bg: Color, val edge: Color)
 
 private val Modes = listOf("prayer" to "Prayer", "taraweeh" to "Taraweeh", "khutbah" to "Khutbah")
 
 @Composable
 fun NoorTheme(content: @Composable () -> Unit) = MaterialTheme(
     colorScheme = ColorScheme(
-        primary = Light, onPrimary = Ink, background = Color.Black, onBackground = Paper, onSurface = Paper,
-        surfaceContainer = Surface, onSurfaceVariant = Muted, error = Alert,
+        primary = Blue, onPrimary = White, background = Bg, onBackground = Ink, onSurface = Ink,
+        surfaceContainer = White, onSurfaceVariant = Ink2, error = Err,
     ),
     content = content,
 )
@@ -94,10 +109,10 @@ fun HomeScreen(
     ScreenScaffold(scrollState = list) { padding ->
         ScalingLazyColumn(
             state = list, contentPadding = padding,
-            modifier = Modifier.fillMaxSize().background(Color.Black),
+            modifier = Modifier.fillMaxSize().background(Bg),
         ) {
-            item { Text("NOOR", color = Light, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 4.sp) }
-            if (message != null) item { Note(message, Alert) }
+            item { Wordmark() }
+            if (message != null) item { Note(message, Err) }
             item {
                 Button(
                     onClick = { onStart(Modes[mode].first) }, enabled = !busy, modifier = Modifier.fillMaxWidth(),
@@ -108,8 +123,8 @@ fun HomeScreen(
                 Choice("Mode: ${Modes[mode].second}", "Tap to change") { mode = (mode + 1) % Modes.size }
             }
             if (canResume) item { Choice("Resume session", "Use the saved pairing", !busy, onResume) }
-            item { Choice("Join phone session", "Enter session ID and code", !busy, onPair) }
-            item { Note("Feel each cue", Muted) }
+            item { Choice("Join phone session", "Enter the 6-digit code", !busy, onPair) }
+            item { Note("Feel each cue", Ink3) }
             Cue.entries.forEach { cue ->
                 item { Choice(cue.spoken, cue.english) { onPreview(cue) } }
             }
@@ -117,6 +132,17 @@ fun HomeScreen(
         }
     }
 }
+
+/** The NOOR wordmark: ink letters with the brand-blue O, as in the phone logo. */
+@Composable
+private fun Wordmark() = Text(
+    buildAnnotatedString {
+        append("N")
+        withStyle(SpanStyle(color = Blue)) { append("O") }
+        append("OR")
+    },
+    color = Ink, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp,
+)
 
 @Composable
 private fun Note(text: String, color: Color) =
@@ -126,7 +152,7 @@ private fun Note(text: String, color: Color) =
 private fun Choice(label: String, detail: String, enabled: Boolean = true, onClick: () -> Unit) = FilledTonalButton(
     onClick = onClick, enabled = enabled, modifier = Modifier.fillMaxWidth(),
     colors = ButtonDefaults.filledTonalButtonColors(
-        containerColor = Surface, contentColor = Paper, secondaryContentColor = Muted,
+        containerColor = White, contentColor = Ink, secondaryContentColor = Ink2,
     ),
     secondaryLabel = { Text(detail) },
 ) { Text(label) }
@@ -143,7 +169,7 @@ fun LiveScreen(state: LiveState, onToggleMic: () -> Unit, onStop: () -> Unit) {
 
 @Composable
 private fun LiveContent(state: LiveState, onToggleMic: () -> Unit, onStop: () -> Unit) {
-    Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize().background(Bg), contentAlignment = Alignment.Center) {
         CueRing(state)
         Status(state, Modifier.align(Alignment.TopCenter).padding(top = 22.dp))
         Crossfade(state.cue, Modifier.padding(horizontal = 32.dp).padding(bottom = 22.dp), label = "cue") { cue ->
@@ -156,33 +182,38 @@ private fun LiveContent(state: LiveState, onToggleMic: () -> Unit, onStop: () ->
             if (!state.demo) RoundButton(
                 if (state.watchMic) R.drawable.ic_mic else R.drawable.ic_phone,
                 if (state.watchMic) "Watch microphone selected. Switch to phone" else "Phone microphone selected. Switch to watch",
-                if (state.watchMic) Light else Paper, onToggleMic,
+                if (state.watchMic) Blue else Ink, onToggleMic,
             )
-            RoundButton(R.drawable.ic_stop, "Stop session", Alert, onStop)
+            RoundButton(R.drawable.ic_stop, "Stop session", Err, onStop)
         }
     }
 }
 
 @Composable
 private fun RoundButton(icon: Int, label: String, tint: Color, onClick: () -> Unit) = IconButton(
-    onClick = onClick, modifier = Modifier.size(48.dp),
-    colors = IconButtonDefaults.iconButtonColors(containerColor = Surface, contentColor = tint),
+    onClick = onClick, modifier = Modifier.size(48.dp).border(1.dp, Line, CircleShape),
+    colors = IconButtonDefaults.iconButtonColors(containerColor = White, contentColor = tint),
 ) { Icon(painterResource(icon), label) }
 
 @Composable
 private fun Status(state: LiveState, modifier: Modifier) {
-    val (label, color) = when {
-        state.demo -> "DEMO" to Light
-        !state.connected -> "Disconnected" to Alert
-        state.capturing -> "Listening" to Light
-        state.watchMic -> "Mic not sending" to Alert
-        state.phoneListening -> "Phone listening" to Light
-        else -> "Connected" to Paper
-    }
-    Row(modifier, Arrangement.spacedBy(6.dp), Alignment.CenterVertically) {
-        Box(Modifier.size(8.dp).background(color, CircleShape))
-        // A live server can also send sample cues, so label each one by its own source.
-        Text(if (state.cue?.demo == true) "DEMO" else label, color = color, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+    // Pills match the phone's status pills: ok (green), live mic (blue), error (red), demo (white).
+    val demoPill = Pill("Demo data", Blue, White, Blue100)
+    val pill = when {
+        state.demo -> demoPill
+        !state.connected -> Pill("Disconnected", Err, ErrBg, ErrBg)
+        state.capturing -> Pill("Listening", Blue, Blue50, Blue100)
+        state.watchMic -> Pill("Mic not sending", Err, ErrBg, ErrBg)
+        state.phoneListening -> Pill("Phone listening", Blue, Blue50, Blue100)
+        else -> Pill("Connected", Ok, OkBg, OkBg)
+    }.let { if (state.cue?.demo == true) demoPill else it } // A live server can also send sample cues.
+    val shape = RoundedCornerShape(50)
+    Row(
+        modifier.background(pill.bg, shape).border(1.dp, pill.edge, shape).padding(horizontal = 10.dp, vertical = 3.dp),
+        Arrangement.spacedBy(6.dp), Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(7.dp).background(pill.fg, CircleShape))
+        Text(pill.text, color = pill.fg, fontSize = 13.sp, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -193,10 +224,10 @@ private fun CueText(cue: CueEvent) = Column(
 ) {
     val arabicSize = if (cue.arabic.length > 12) 22.sp else 34.sp
     Text(
-        cue.arabic, color = Light, fontSize = arabicSize, lineHeight = arabicSize * 1.3f,
+        cue.arabic, color = Ink, fontSize = arabicSize, lineHeight = arabicSize * 1.3f,
         fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
     )
-    Text(cue.english, color = Paper, fontSize = 16.sp, lineHeight = 19.sp, textAlign = TextAlign.Center)
+    Text(cue.english, color = Ink, fontSize = 16.sp, lineHeight = 19.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
 }
 
 @Composable
@@ -204,16 +235,19 @@ private fun Waiting(state: LiveState) = Column(
     Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally,
 ) {
     val mode = if (state.demo) "Sample cues" else Modes.find { it.first == state.mode }?.second ?: state.mode
-    Text(mode, color = Paper, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+    Text(mode, color = Ink, fontSize = 24.sp, fontWeight = FontWeight.Bold)
     Text(
         when {
             state.message != null -> state.message
             state.demo || state.connected -> "Waiting for the next cue"
             else -> "Trying to reconnect"
         },
-        color = Muted, fontSize = 14.sp, textAlign = TextAlign.Center,
+        color = Ink3, fontSize = 14.sp, textAlign = TextAlign.Center,
     )
-    if (state.pairingCode.isNotEmpty()) Text("Code ${state.pairingCode}", color = Light, fontSize = 16.sp)
+    // The phone joins this session with "Join my watch" and this code.
+    if (state.pairingCode.isNotEmpty()) Text(
+        "Code ${state.pairingCode}", color = Blue, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 2.sp,
+    )
 }
 
 /**
@@ -236,7 +270,7 @@ private fun CueRing(state: LiveState) {
     Canvas(Modifier.fillMaxSize().padding(6.dp).clearAndSetSemantics {}) {
         val timings = state.cue?.cue?.timings
         if (timings == null) {
-            ringArc(-90f, 360f, Light.copy(alpha = breath), 3.dp.toPx())
+            ringArc(-90f, 360f, Blue.copy(alpha = breath), 3.dp.toPx())
         } else {
             val pulses = timings.filterIndexed { i, _ -> i % 2 == 1 }
             val gap = if (pulses.size > 1) 16f else 0f
@@ -246,8 +280,8 @@ private fun CueRing(state: LiveState) {
             pulses.forEachIndexed { i, pulse ->
                 startMs += timings[i * 2]
                 val filled = ((progress.value * timings.sum() - startMs) / pulse).coerceIn(0f, 1f)
-                ringArc(angle, pulse * perMs, Light.copy(alpha = 0.25f), 8.dp.toPx())
-                if (filled > 0f) ringArc(angle, pulse * perMs * filled, Light, 8.dp.toPx())
+                ringArc(angle, pulse * perMs, Blue100, 8.dp.toPx())
+                if (filled > 0f) ringArc(angle, pulse * perMs * filled, Blue, 8.dp.toPx())
                 angle += pulse * perMs + gap
                 startMs += pulse
             }

@@ -34,12 +34,8 @@ class MainActivity : ComponentActivity() {
     private val askPairing = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         val typed = result.data?.let { RemoteInput.getResultsFromIntent(it) }?.getCharSequence(PAIR_KEY)
             ?: return@registerForActivityResult
-        val parts = typed.trim().split(Regex("\\s+"))
-        if (parts.size == 2 && parts.all { it.matches(Regex("[A-Za-z0-9_-]+")) }) {
-            join { SessionApi.pair(parts[0], parts[1]) }
-        } else {
-            show("Enter session ID, a space, then the code")
-        }
+        val code = typed.filter { it in '0'..'9' }.toString() // Dictation can add spaces.
+        if (code.length == 6) join { SessionApi.pair(code) } else show("Enter the 6-digit code")
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -78,7 +74,7 @@ class MainActivity : ComponentActivity() {
 
     private fun askPairingCode() {
         val intent = RemoteInputIntentHelper.createActionRemoteInputIntent()
-        val input = RemoteInput.Builder(PAIR_KEY).setLabel("Session ID and code").build()
+        val input = RemoteInput.Builder(PAIR_KEY).setLabel("6-digit code").build()
         RemoteInputIntentHelper.putRemoteInputsExtra(intent, listOf(input))
         askPairing.launch(intent)
     }
@@ -93,7 +89,7 @@ class MainActivity : ComponentActivity() {
                 // Android only lets a visible app start microphone capture.
                 lifecycle.withResumed { startSession(false) }
             } catch (e: IOException) {
-                show("Cannot reach NOOR. ${e.message.orEmpty()}".trim())
+                show(if (e is ServerException) e.message else "Cannot reach NOOR. Check Wi-Fi.")
             } catch (_: JSONException) {
                 show("Unexpected server reply")
             } finally {
