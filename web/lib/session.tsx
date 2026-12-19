@@ -19,6 +19,14 @@ import { usePrefs } from "./prefs";
 export const NOOR_MODE = (process.env.NEXT_PUBLIC_NOOR_MODE ?? "fixture") === "live" ? "live" : "fixture";
 export const API_URL = (process.env.NEXT_PUBLIC_NOOR_API_URL ?? "").replace(/\/$/, "");
 const WS_URL = API_URL.replace(/^http/, "ws");
+const WATCH_KEY = "noor.prayerWatch." + API_URL;
+
+function savedWatch() {
+  try {
+    const value = localStorage.getItem(WATCH_KEY);
+    return value && /^[a-f0-9]{64}$/.test(value) ? value : undefined;
+  } catch { return undefined; }
+}
 
 export type Connection = "idle" | "connecting" | "open" | "reconnecting" | "offline";
 export type MicStatus = "off" | "requesting" | "on" | "denied" | "unsupported" | "error";
@@ -159,6 +167,8 @@ function reduce(state: SessionState, a: Action): SessionState {
 }
 
 interface Ctx extends SessionState {
+  watchSaved: boolean;
+  forgetWatch: () => void;
   isDemo: boolean;
   mic: MicStatus;
   level: number;
@@ -190,12 +200,30 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const audioWs = useRef<WebSocket | null>(null);
   const audioCtx = useRef<{ ctx: AudioContext; stream: MediaStream; node: AudioWorkletNode } | null>(null);
   const sourceEpochAtStart = useRef(0);
-  const sessionRef = useRef<{ id: string; mode: Mode } | null>(null);
+  const sessionRef = useRef<{ id: string; mode: Mode; createdHere?: boolean } | null>(null);
   const deviceId = useRef<string>("");
+  const [watchSaved, setWatchSaved] = useState(false);
+  const linkOwner = useRef<string | null>(null);
+  const saveWatch = useCallback((key: unknown) => {
+    if (typeof key !== "string" || !/^[a-f0-9]{64}$/.test(key)) return;
+    try {
+      localStorage.setItem(WATCH_KEY, key);
+      setWatchSaved(true);
+      linkOwner.current = null;
+    } catch {
+      dispatch({ t: "error", m: "Allow site storage to remember your watch." });
+    }
+  }, []);
+  const forgetWatch = useCallback(() => {
+    linkOwner.current = null;
+    try { localStorage.removeItem(WATCH_KEY); } catch { return; }
+    setWatchSaved(false);
+  }, []);
   const prefsRef = useRef(prefs);
   prefsRef.current = prefs;
 
   useEffect(() => {
+    setWatchSaved(Boolean(savedWatch()));
     try {
       deviceId.current = localStorage.getItem("noor.device") || `phone_${Math.random().toString(36).slice(2, 8)}`;
       localStorage.setItem("noor.device", deviceId.current);
@@ -259,10 +287,15 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       dispatch({ t: "error", m: null });
     };
     ws.onmessage = (m) => {
+      if (wsRef.current !== ws || sessionRef.current?.id !== id) return;
       try {
         const data = JSON.parse(m.data);
         const list = Array.isArray(data) ? data : [data];
-        list.forEach((e) => e && e.type && dispatch({ t: "event", e }));
+        for (const e of list) {
+          if (e?.type === "watch.link") {
+            if (linkOwner.current === id && e.session_id === id) saveWatch(e.prayer_link);
+          } else if (e?.type) dispatch({ t: "event", e });
+        }
       } catch {}
     };
     ws.onclose = () => {
@@ -271,7 +304,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       const wait = Math.min(8000, 600 * 2 ** attempt);
       timers.current.push(window.setTimeout(() => connectEvents(id, attempt + 1), wait));
     };
-  }, []);
+  }, [saveWatch]);
 
   const stopMic = useCallback(() => {
     const a = audioCtx.current;
@@ -295,6 +328,15 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   }, [emit]);
 
 
+  // Stop routing a previous phone prayer when the wearer starts another mode.
+  const closePreviousPrayer = useCallback(async () => {
+    const previous = sessionRef.current;
+    if (!previous?.createdHere || previous.mode !== "prayer" || !tokenRef.current) return;
+    await fetch(`${API_URL}/sessions/${previous.id}/end`, {
+      method: "POST", headers: { authorization: `Bearer ${tokenRef.current}` },
+    }).catch(() => {});
+  }, []);
+
   const start = useCallback(
     async (mode: Mode) => {
       stopMic();
@@ -311,16 +353,22 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         return;
       }
       try {
+        await closePreviousPrayer();
+        const link = savedWatch();
         const res = await fetch(`${API_URL}/sessions`, {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ mode, target_language: "en", device_id: deviceId.current, source: prefsRef.current.source }),
+          body: JSON.stringify({
+            mode, target_language: "en", device_id: deviceId.current, source: prefsRef.current.source,
+            remember_prayer: !link, prayer_link: mode === "prayer" ? link : undefined,
+          }),
         });
         if (!res.ok) throw new Error(`Could not start a session (${res.status}).`);
         const j = await res.json();
         const id: string = j.session_id ?? j.id;
+        linkOwner.current = link ? null : id;
         tokenRef.current = j.device_token ?? j.token ?? j.credential ?? null;
-        sessionRef.current = { id, mode };
+        sessionRef.current = { id, mode, createdHere: true };
         dispatch({ t: "start", mode, sessionId: id, pairingCode: j.pairing_code ?? j.pairingCode ?? "------" });
         connectEvents(id);
       } catch (err) {
@@ -328,7 +376,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         throw err;
       }
     },
-    [connectEvents, playDemo, stopMic],
+    [connectEvents, playDemo, stopMic, closePreviousPrayer],
   );
 
   // Join a session another device (usually the watch) started, using the 6-digit code it shows.
@@ -348,7 +396,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         fetch(`${API_URL}/sessions/pair`, {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ pairing_code: digits, device_id, device_type: "phone" }),
+          body: JSON.stringify({ pairing_code: digits, device_id, device_type: "phone", remember_prayer: true }),
         });
       try {
         let res = await pair(deviceId.current);
@@ -364,6 +412,9 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         const j = await res.json();
         const id: string = j.session_id;
         const mode: Mode = j.mode;
+        if (sessionRef.current?.id !== id) await closePreviousPrayer();
+        linkOwner.current = null;
+        saveWatch(j.prayer_link);
         tokenRef.current = j.token ?? null;
         sessionRef.current = { id, mode };
         dispatch({ t: "start", mode, sessionId: id, pairingCode: j.pairing_code ?? digits });
@@ -375,7 +426,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         throw new Error(m);
       }
     },
-    [connectEvents, start, stopMic],
+    [connectEvents, start, stopMic, saveWatch, closePreviousPrayer],
   );
 
 
@@ -488,6 +539,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   }, [emit, stopMic]);
 
   const leave = useCallback(() => {
+    void closePreviousPrayer();
     stopMic();
     clearTimers();
     sessionRef.current = null;
@@ -495,7 +547,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     wsRef.current = null;
     ws?.close();
     dispatch({ t: "reset" });
-  }, [stopMic]);
+  }, [stopMic, closePreviousPrayer]);
 
   const replayDemo = useCallback(() => {
     const s = sessionRef.current;
@@ -505,8 +557,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => () => clearTimers(), []);
 
   const value = useMemo<Ctx>(
-    () => ({ ...state, isDemo: NOOR_MODE === "fixture", mic, level, start, join, preferSurah, end, leave, startMic, stopMic, replayDemo }),
-    [state, mic, level, start, join, preferSurah, end, leave, startMic, stopMic, replayDemo],
+    () => ({ ...state, isDemo: NOOR_MODE === "fixture", watchSaved, forgetWatch, mic, level, start, join, preferSurah, end, leave, startMic, stopMic, replayDemo }),
+    [state, watchSaved, forgetWatch, mic, level, start, join, preferSurah, end, leave, startMic, stopMic, replayDemo],
   );
   return <SessionCtx.Provider value={value}>{children}</SessionCtx.Provider>;
 }

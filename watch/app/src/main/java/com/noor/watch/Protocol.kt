@@ -17,7 +17,14 @@ enum class Cue(val id: String, val arabic: String, val spoken: String, val engli
     TASLIM(
         "taslim", "السلام عليكم ورحمة الله", "Assalamu alaykum wa rahmatullah",
         "Peace and Allah's mercy be upon you", longArrayOf(0, 600, 120, 150),
-    ),
+    );
+
+    // Keep the pulse count and rhythm recognizable, with a clearer pause between pulses.
+    fun pattern(longPulses: Boolean): LongArray = if (!longPulses) timings else when (this) {
+        TAKBIR -> longArrayOf(0, 650)
+        SAMI -> longArrayOf(0, 350, 220, 350)
+        TASLIM -> longArrayOf(0, 900, 220, 350)
+    }
 }
 
 data class CueEvent(

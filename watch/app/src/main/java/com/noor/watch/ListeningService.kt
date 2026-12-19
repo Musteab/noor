@@ -37,6 +37,7 @@ import kotlin.math.min
 
 data class LiveState(
     val running: Boolean = false,
+    val automatic: Boolean = false,
     val demo: Boolean = false,
     val connected: Boolean = false,
     /** The wearer chose this watch as the microphone. */
@@ -47,14 +48,29 @@ data class LiveState(
     val mode: String = "prayer",
     val pairingCode: String = "",
     val cue: CueEvent? = null,
+    val longPulses: Boolean = true,
     val message: String? = null,
 )
 
 val live = MutableStateFlow(LiveState())
 
-fun vibrate(context: Context, cue: Cue) {
-    context.getSystemService(VibratorManager::class.java).defaultVibrator.vibrate(
-        VibrationEffect.createWaveform(cue.timings, -1),
+var Context.longCuePulses: Boolean
+    get() = getSharedPreferences("haptics", Context.MODE_PRIVATE).getBoolean("longPulses", true)
+    set(value) {
+        getSharedPreferences("haptics", Context.MODE_PRIVATE).edit().putBoolean("longPulses", value).apply()
+    }
+
+fun vibrate(context: Context, cue: Cue, longPulses: Boolean) {
+    val vibrator = context.getSystemService(VibratorManager::class.java).defaultVibrator
+    val timings = cue.pattern(longPulses)
+    val effect = if (longPulses && vibrator.hasAmplitudeControl()) {
+        val amplitudes = IntArray(timings.size) { if (it % 2 == 0) 0 else 255 }
+        VibrationEffect.createWaveform(timings, amplitudes, -1)
+    } else {
+        VibrationEffect.createWaveform(timings, -1)
+    }
+    vibrator.vibrate(
+        effect,
         // Alarm usage still vibrates while the watch is on silent, which is normal in a mosque.
         VibrationAttributes.createForUsage(VibrationAttributes.USAGE_ALARM),
     )
@@ -68,6 +84,11 @@ class ListeningService : Service() {
     }
     private val wifiCallback = object : ConnectivityManager.NetworkCallback() {}
     private var session: Credentials? = null
+    private val link by lazy { PrayerLink(this) }
+    private val standbyHttp by lazy { http.newBuilder().pingInterval(40, java.util.concurrent.TimeUnit.SECONDS).build() }
+    private var following = false
+    private var prayerId: String? = null
+    private var dismissed: String? = null
     private var gate = CueGate("")
     private var events: WebSocket? = null
     private var audio: WebSocket? = null
@@ -94,7 +115,19 @@ class ListeningService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         when (intent?.action) {
-            START -> if (!live.value.running) start(intent.getBooleanExtra(DEMO, false))
+            WAIT -> if (!following && !live.value.running) standby()
+            START -> if (!live.value.running || following) start(intent.getBooleanExtra(DEMO, false))
+            STOP -> if (following) {
+                dismissed = prayerId
+                if (prayerId == null) {
+                    link.enable(false)
+                    stopSelf()
+                } else idle()
+            } else standby()
+            PAUSE -> {
+                link.enable(false)
+                stopSelf()
+            }
             MIC_ON -> if (live.value.running) setMic(true)
             MIC_OFF -> if (live.value.running) setMic(false)
             else -> stopSelf()
@@ -103,6 +136,7 @@ class ListeningService : Service() {
     }
 
     private fun start(demo: Boolean) {
+        if (following) releaseSession()
         val saved = if (demo) null else CredentialStore(this).load()
         if (!demo && saved == null) return stopSelf()
         val useMic = !demo && micAllowed()
@@ -118,6 +152,7 @@ class ListeningService : Service() {
         gate = CueGate(saved?.sessionId ?: DEMO)
         live.value = LiveState(
             running = true, demo = demo, mode = saved?.mode ?: "prayer",
+            longPulses = longCuePulses,
             message = if (demo || useMic) null else "Microphone not allowed",
         )
         if (demo) playDemo(0) else openEvents()
@@ -138,7 +173,10 @@ class ListeningService : Service() {
     // --- Events ---
 
     private fun openEvents() {
-        events = http.newWebSocket(SessionApi.socket(session ?: return, "events"), object : WebSocketListener() {
+        val request = if (following) SessionApi.prayerSocket(link.key ?: return stopSelf())
+            else SessionApi.socket(session ?: return, "events")
+        val client = if (following) standbyHttp else http
+        events = client.newWebSocket(request, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) = ifCurrent(webSocket) {
                 eventTries = 0
                 // Cues expire in 3 s, so judge them by the server's clock: a skewed watch would silently drop them.
@@ -162,8 +200,11 @@ class ListeningService : Service() {
                 events = null
                 activeSource = ""
                 live.update { it.copy(connected = false, phoneListening = false) }
-                if (code in REJECTED) end("Session expired. Pair again.")
-                else main.postDelayed(connectEvents, backoff(eventTries++))
+                if (following && code in REJECTED) {
+                    live.value = LiveState(message = "Auto-join unavailable. Reopen NOOR to retry.")
+                    stopSelf()
+                } else if (code in REJECTED) end("Session expired. Pair again.")
+                else main.postDelayed(connectEvents, if (following) 1000L shl min(eventTries++, 6) else backoff(eventTries++))
             }
 
             private fun ifCurrent(socket: WebSocket, block: () -> Unit) {
@@ -178,6 +219,24 @@ class ListeningService : Service() {
         } catch (_: JSONException) {
             return
         }
+        if (following) {
+            when (event.text("type")) {
+                "watch.idle" -> return idle()
+                "session.state" -> return followPrayer(event)
+                "audio.state" -> {
+                    if (prayerId != null && prayerId == event.text("session_id")) {
+                        val listening = event.optJSONObject("payload")?.text("status") == "listening"
+                        live.update { it.copy(phoneListening = listening) }
+                    }
+                    return
+                }
+                "prayer.cue" -> if (prayerId == null || prayerId != event.text("session_id")) return
+                else -> return
+            }
+        } else if (event.text("type") == "watch.link" && event.text("session_id") == session?.sessionId) {
+            link.remember(event.text("session_id"), event.text("prayer_link"))
+            return
+        }
         val payload = event.optJSONObject("payload") ?: return
         when (event.text("type")) {
             "prayer.cue" -> {
@@ -186,7 +245,7 @@ class ListeningService : Service() {
                     Log.i(TAG, "cue ignored id=${cue.id}")
                     return
                 }
-                vibrate(this, cue.cue)
+                vibrate(this, cue.cue, live.value.longPulses)
                 Log.i(TAG, "cue delivered id=${cue.id} cue=${cue.cue.id}")
                 live.update { it.copy(cue = cue) }
                 main.postDelayed({ live.update { if (it.cue === cue) it.copy(cue = null) else it } }, CUE_VISIBLE_MS)
@@ -234,7 +293,7 @@ class ListeningService : Service() {
         checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
     private fun setMic(on: Boolean) {
-        if (live.value.demo || on == live.value.watchMic) return
+        if (following || live.value.demo || on == live.value.watchMic) return
         if (on && !micAllowed()) return live.update { it.copy(message = "Microphone not allowed") }
         live.update { it.copy(watchMic = on, message = null) }
         autoMic = false
@@ -353,19 +412,71 @@ class ListeningService : Service() {
     private fun end(message: String) {
         CredentialStore(this).clear()
         live.update { it.copy(message = message) }
-        stopSelf()
+        standby()
     }
 
-    override fun onDestroy() {
+    // Keep only the receive-only socket between prayers. No mic, Wi-Fi request
+    // or session wake lock is held while waiting for the phone.
+    private fun standby() {
+        if (!link.enabled) return stopSelf()
+        releaseSession()
+        following = true
+        live.value = LiveState()
+        goForeground(false)
+        openEvents()
+    }
+
+    private fun idle() {
+        prayerId = null
+        if (wakeLock.isHeld) wakeLock.release()
+        live.value = LiveState(connected = true)
+        goForeground(false)
+    }
+
+    private fun followPrayer(event: JSONObject) {
+        val data = event.optJSONObject("payload") ?: return
+        val id = event.text("session_id")
+        if (data.text("status") != "active" || data.text("mode") != "prayer" || id.isEmpty() || dismissed == id) {
+            return idle()
+        }
+        if (prayerId != id) {
+            prayerId = id
+            gate = CueGate(id)
+            if (!wakeLock.isHeld) wakeLock.acquire(3 * 60 * 60 * 1000L)
+            live.value = LiveState(running = true, automatic = true, connected = true, longPulses = longCuePulses)
+            goForeground(false)
+        }
+    }
+
+    private fun releaseSession() {
         closeAudio()
         main.removeCallbacksAndMessages(null)
         events?.close(1000, null)
         events = null
+        session = null
+        following = false
+        prayerId = null
+        sessionActive = false
+        autoMic = false
+        claiming = false
+        activeSource = ""
+        eventTries = 0
+        audioTries = 0
         if (wakeLock.isHeld) wakeLock.release()
         if (wifiRequested) {
             getSystemService(ConnectivityManager::class.java).unregisterNetworkCallback(wifiCallback)
+            wifiRequested = false
         }
+    }
+
+    override fun onDestroy() {
+        releaseSession()
         live.value = LiveState(message = live.value.message)
+        super.onDestroy()
+    }
+
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        stopSelf()
     }
 
     private fun goForeground(mic: Boolean) {
@@ -374,13 +485,19 @@ class ListeningService : Service() {
         val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE,
         )
-        val stop = PendingIntent.getService(this, 1, intent(this, STOP), PendingIntent.FLAG_IMMUTABLE)
+        val waiting = following && prayerId == null
+        val stop = PendingIntent.getService(this, 1, intent(this, if (waiting) PAUSE else STOP), PendingIntent.FLAG_IMMUTABLE)
         val notification = Notification.Builder(this, TAG)
             .setSmallIcon(if (mic) R.drawable.ic_mic else R.drawable.ic_phone)
             .setContentTitle("NOOR")
-            .setContentText(if (mic) "Using the watch microphone" else "Receiving cues")
-            .setContentIntent(open).setOngoing(true)
-            .addAction(Notification.Action.Builder(null, "Stop", stop).build())
+            .setContentText(when {
+                waiting -> "Waiting for Prayer on your phone"
+                following -> "Prayer cues from your phone"
+                mic -> "Using the watch microphone"
+                else -> "Receiving cues"
+            })
+            .setContentIntent(open).setOngoing(true).setOnlyAlertOnce(true)
+            .addAction(Notification.Action.Builder(null, if (waiting) "Pause" else "Stop", stop).build())
             .build()
         startForeground(
             1, notification,
@@ -390,6 +507,8 @@ class ListeningService : Service() {
 
     companion object {
         const val START = "start"
+        const val WAIT = "wait"
+        private const val PAUSE = "pause"
         const val STOP = "stop"
         const val MIC_ON = "mic_on"
         const val MIC_OFF = "mic_off"

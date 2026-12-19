@@ -15,6 +15,8 @@ Use the [architecture](../docs/architecture.md) and [real-time event contract](.
 
 ## Run locally
 
+For the local test suite, install the runtime dependencies plus `pytest` and `httpx` in a Python 3.12 environment. Run `python -m pytest tests noor_ai/tests noor_recognition/tests` from `backend/`. The Prayer watch tests use the bundled fixtures and in-process WebSockets without AWS.
+
 ```bash
 cd backend
 uv venv --python 3.12 .venv

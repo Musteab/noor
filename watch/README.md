@@ -4,13 +4,13 @@ Native Kotlin and Jetpack Compose app for Galaxy Watch 7 (Wear OS 5 or newer, `m
 
 The watch starts or joins a personal session, streams its microphone, and turns each `prayer.cue` event into one distinct vibration with the Arabic phrase and English meaning on screen.
 
-| Cue | Vibration |
-| --- | --- |
-| `takbir` | 300 ms |
-| `sami_allahu_liman_hamidah` | 150 ms, 120 ms gap, 150 ms |
-| `taslim` | 600 ms, 120 ms gap, 150 ms |
+| Cue | Long (default) | Original |
+| --- | --- | --- |
+| `takbir` | 650 ms | 300 ms |
+| `sami_allahu_liman_hamidah` | 350 ms, 220 ms gap, 350 ms | 150 ms, 120 ms gap, 150 ms |
+| `taslim` | 900 ms, 220 ms gap, 350 ms | 600 ms, 120 ms gap, 150 ms |
 
-Issue 2 does not specify the taslim gap. 120 ms is our choice; confirm it on the wrist.
+Tap **Vibration** above **Feel each cue** to switch between Long and Original. The watch remembers your choice for previews, demos and live sessions. Long requests maximum amplitude on supported watches. Original uses the watch's default amplitude.
 
 ## Build
 
@@ -43,7 +43,15 @@ Only debug builds allow plain `http`.
 - **Join phone session** takes the 6-digit code shown on the phone. The phone keeps the microphone until you switch.
 - **Feel each cue** previews the three vibrations without a session.
 - **Play demo** loops sample cues through the real event path. It is marked DEMO and uses no microphone.
-- During a session, the microphone button hands capture to the phone or takes it back. Cues keep arriving either way.
+- During a manually paired session, the microphone button hands capture to the phone or takes it back. Cues keep arriving either way.
+
+## Auto-join Prayer
+
+Pair once using the six-digit code with the updated live website and backend. Either device can start the first session. End it on the phone. On the watch, **Auto-join on** shows **Ready for Prayer** when connected. The next time you start Prayer in that browser, the watch receives cues even with NOOR off-screen. Choose the phone microphone separately when ready to listen.
+
+Automatic sessions receive cues only. Tap Stop on the watch to skip the current prayer, or end it on the phone to return to standby. A manual watch session or demo takes priority until it stops. Tap **Auto-join** to pause or resume standby. **Forget phone** clears the watch link. Use **Settings → Forget** in the browser before pairing a replacement watch.
+
+Standby uses a visible foreground service and a network connection, which can increase battery use. It releases the session wake lock and dedicated Wi-Fi request while waiting. Reopen NOOR after a reboot, force stop or system shutdown of the service. The app never forces the watch display on.
 
 ## Backend contract
 
@@ -57,4 +65,4 @@ The app follows the [real-time event contract](../docs/realtime-events.md) publi
 
 `media/watch-emulator-demo.mp4` is a silent 31-second screen recording from a Wear OS 5 emulator, not a physical watch. Synthetic Arabic speech was fed into the emulator's microphone and recognized by the live staging backend.
 
-Still to check on a physical Galaxy Watch 7: installation, real microphone pickup, how the vibrations feel, screen-off behavior, Wi-Fi reconnect and handover to the phone.
+On a physical Galaxy Watch 7, a local browser and API test verified manual pairing, automatic joining after a page reload, a 650 ms synthetic takbir, ending the session and forgetting the watch. Real microphone pickup, overnight standby, network handover and the deployed cloud path still need field testing.

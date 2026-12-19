@@ -38,6 +38,16 @@ The backend team must provide a Dockerfile, a working health endpoint and the fi
 
 ## Deploy a backend build
 
+### Rolling out Prayer auto-join
+
+Deploy the backend and phone website from the same revision. The watch can be updated before the server. Old deployments continue using per-session pairing.
+
+1. From the repository root on the machine with AWS access, use the existing backend deployment procedure below. Pass the exact HTTPS origin of the phone site. Keep one backend worker and one task. The existing edge forwards the Authorization header and WebSocket upgrade for `/ws/watch/prayer`.
+2. In `web/`, run `npm ci` and `npm run build` with `NOOR_STATIC_EXPORT=1`, `NEXT_PUBLIC_NOOR_MODE=live` and `NEXT_PUBLIC_NOOR_API_URL=https://dojop9o5y6m1a.cloudfront.net` for the current staging API. Publish the contents of `web/out/` to the existing Amplify site. Use the same API origin as the watch.
+3. Refresh the phone website and pair once using the in-app code. End the session, reload the page and start **Prayer cues** again. Check for **Auto-joined** on the watch without a second code. See [watch controls](../watch/README.md#auto-join-prayer).
+
+### Backend deployment command
+
 After the backend Dockerfile and the HTTPS frontend origin are available:
 
 ```bash

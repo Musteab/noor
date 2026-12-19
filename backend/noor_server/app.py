@@ -41,6 +41,9 @@ sessions: dict[str, Session] = {}
 active_streams = 0
 audio_seconds = 0.0
 pair_attempts: dict[str, deque[float]] = {}
+# Like sessions, live subscriptions belong to the single API worker. The two
+# devices retain the link across worker restarts, never a reusable pairing code.
+watch_queues: dict[str, set[asyncio.Queue]] = {}
 
 
 def now_iso() -> str:
@@ -57,12 +60,15 @@ class CreateSession(BaseModel):
     device_type: Literal["phone", "watch", "web"] = "phone"
     language: Language | None = None
     target_language: TargetLanguage = "en"
+    remember_prayer: bool = False
+    prayer_link: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
 
 
 class PairSession(BaseModel):
     pairing_code: str = Field(min_length=6, max_length=6, pattern=r"^\d{6}$")
     device_id: str | None = Field(default=None, min_length=1, max_length=128)
     device_type: Literal["phone", "watch", "web"] = "watch"
+    remember_prayer: bool = False
 
 
 class SourceSelection(BaseModel):
@@ -116,6 +122,10 @@ class Session:
     tasks: set[asyncio.Task] = field(default_factory=set)
     end_task: asyncio.Task | None = None
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    link_owner: str | None = None
+    pending_link: str | None = field(default=None, repr=False)
+    link_issued: bool = False
+    prayer_route: str | None = field(default=None, repr=False)
 
     def state(self) -> dict:
         return {
@@ -159,6 +169,11 @@ class Session:
         }
         if event_type not in {"prayer.cue", "caption.partial"}:
             self.history.append(event)
+        if self.prayer_route and event_type in {"session.state", "prayer.cue", "audio.state"}:
+            if self.status == "active" or event_type == "session.state":
+                notify_watch(self.prayer_route, event)
+            if self.status != "active":
+                self.prayer_route = None
         for subscriber in tuple(self.subscribers):
             try:
                 subscriber.put_nowait(event)
@@ -207,6 +222,8 @@ def authenticate(session: Session, authorization: str | None) -> str:
 def cleanup_sessions():
     for key, session in tuple(sessions.items()):
         if time.monotonic() - session.created > SESSION_TTL:
+            if session.prayer_route:
+                notify_watch(session.prayer_route, {"type": "watch.idle"})
             if session.audio:
                 session.audio.stop.set()
             for task in session.tasks:
@@ -254,6 +271,14 @@ async def create_session(body: CreateSession):
         raise HTTPException(422, "Prayer and Taraweeh require Arabic recognition")
     session = Session(body.mode, language, body.target_language, code)
     device_id, token = session.add_device(body.device_id, body.device_type)
+    if body.remember_prayer:
+        session.link_owner = device_id
+    if body.device_type == "phone" and body.mode == "prayer" and body.prayer_link:
+        # A second tab or an abandoned session must never mix two streams of cues.
+        for old in sessions.values():
+            if old.prayer_route == body.prayer_link:
+                old.prayer_route = None
+        session.prayer_route = body.prayer_link
     session.active_source = device_id
     session.reset_recognition()
     sessions[session.id] = session
@@ -282,7 +307,19 @@ async def pair_device(session: Session, body: PairSession):
                 or not secrets.compare_digest(session.pairing_code, body.pairing_code)):
             raise HTTPException(404, "Pairing code invalid or expired")
         device_id, token = session.add_device(body.device_id, body.device_type)
-        return session.response(device_id, token)
+        response = session.response(device_id, token)
+        owner = session.link_owner
+        if (body.remember_prayer and owner and not session.link_issued
+                and {session.devices[owner], body.device_type} == {"phone", "watch"}):
+            # The phone receives only the routing address. It cannot use it to
+            # subscribe. Neither side receives the other's session credential.
+            receiver = secrets.token_urlsafe(32)
+            sender = token_hash(receiver)
+            session.link_issued = True
+            session.pending_link = sender if body.device_type == "watch" else receiver
+            response["prayer_link"] = receiver if body.device_type == "watch" else sender
+            session.publish_unlocked("session.state", session.state())
+        return response
 
 
 @app.post("/sessions/pair")
@@ -453,7 +490,7 @@ async def events(ws: WebSocket, session_id: str):
     auth = await authenticate_socket(ws, session_id)
     if auth is None:
         return
-    session, _ = auth
+    session, device = auth
     queue: asyncio.Queue = asyncio.Queue(maxsize=300)
     async with session.lock:
         for event in session.history:
@@ -469,10 +506,18 @@ async def events(ws: WebSocket, session_id: str):
             })
 
     async def send():
+        sent_link = False
         while True:
             event = await queue.get()
             if event is None:
                 return
+            # Unicast to the creator only. Never put a reusable link in event
+            # history, a broadcast payload or a URL. Retry on early reconnect.
+            if (not sent_link and session.link_owner == device and session.pending_link
+                    and session.status == "active" and time.monotonic() < session.pairing_expires):
+                await ws.send_json({"type": "watch.link", "session_id": session.id,
+                                    "prayer_link": session.pending_link})
+                sent_link = True
             await ws.send_json(event)
 
     async def receive():
@@ -488,6 +533,78 @@ async def events(ws: WebSocket, session_id: str):
         await asyncio.gather(sender, receiver, return_exceptions=True)
         async with session.lock:
             session.subscribers.discard(queue)
+
+
+def notify_watch(route: str, event: dict):
+    for queue in tuple(watch_queues.get(route, ())):
+        if queue.full():
+            # Disconnect a slow reader instead of replaying a backlog of cues.
+            while not queue.empty():
+                queue.get_nowait()
+            queue.put_nowait(None)
+        else:
+            queue.put_nowait(event)
+
+
+@app.websocket("/ws/watch/prayer")
+async def watch_prayer(ws: WebSocket):
+    """Receive-only. Reconnect with a state snapshot, never captions or old cues."""
+    key = bearer(ws.headers.get("authorization"))
+    if not key or len(key) != 43 or ws.headers.get("origin"):
+        await ws.close(code=1008)
+        return
+    route = token_hash(key)
+    if sum(map(len, watch_queues.values())) >= MAX_SESSIONS * 8 or len(watch_queues.get(route, ())) >= 2:
+        await ws.close(code=1013)
+        return
+    queue: asyncio.Queue = asyncio.Queue(maxsize=16)
+    watch_queues.setdefault(route, set()).add(queue)
+
+    def current():
+        return next((s for s in sessions.values() if s.prayer_route == route
+                     and s.status == "active" and time.monotonic() - s.created < SESSION_TTL), None)
+
+    async def send():
+        session = current()
+        if session:
+            await ws.send_json({"type": "session.state", "session_id": session.id, "payload": session.state()})
+            if session.audio and not session.audio.stop.is_set():
+                await ws.send_json({"type": "audio.state", "session_id": session.id,
+                                    "payload": {"status": "listening", "device_id": session.audio.device_id}})
+        else:
+            await ws.send_json({"type": "watch.idle"})
+        while True:
+            session = current()
+            remaining = SESSION_TTL - (time.monotonic() - session.created) if session else None
+            try:
+                event = await asyncio.wait_for(queue.get(), remaining)
+            except TimeoutError:
+                if session and not current():
+                    session.prayer_route = None
+                    await ws.send_json({"type": "watch.idle"})
+                continue
+            if event is None:
+                await ws.close(code=1013)
+                return
+            if event["type"] in {"prayer.cue", "audio.state"}:
+                active = current()
+                if not active or active.id != event["session_id"]:
+                    continue
+            await ws.send_json(event)
+
+    try:
+        await ws.accept()
+        sender, receiver = asyncio.create_task(send()), asyncio.create_task(ws.receive())
+        try:
+            await asyncio.wait({sender, receiver}, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            sender.cancel()
+            receiver.cancel()
+            await asyncio.gather(sender, receiver, return_exceptions=True)
+    finally:
+        watch_queues[route].discard(queue)
+        if not watch_queues[route]:
+            del watch_queues[route]
 
 
 @app.websocket("/ws/sessions/{session_id}/audio")

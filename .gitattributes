@@ -1,0 +1,2 @@
+# The server verifies the exact published bytes at startup, including on Windows.
+backend/noor_recognition/data/quran-uthmani.txt text eol=lf

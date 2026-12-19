@@ -72,6 +72,14 @@ function Settings() {
           <h2 style={{ marginBottom: 10 }}>Connection</h2>
           <div className="list">
             <div className="list-item"><span className="li-body"><span className="li-sub">Event source</span><span className="li-title">{NOOR_MODE === "fixture" ? "Demo events (fixture mode)" : "Live backend"}</span></span></div>
+            {NOOR_MODE === "live" && s.watchSaved && (
+              <div className="list-item">
+                <span className="li-body"><span className="li-title">Prayer watch saved</span>
+                  <span className="li-sub">New Prayer sessions send cues automatically. Forgetting applies to future sessions.</span>
+                </span>
+                <button className="btn btn-secondary btn-sm" onClick={() => { s.forgetWatch(); toast("Watch forgotten"); }}>Forget</button>
+              </div>
+            )}
             {NOOR_MODE === "live" && <div className="list-item"><span className="li-body"><span className="li-sub">Server</span><span className="li-title" style={{ wordBreak: "break-all" }}>{API_URL || "Not configured"}</span></span></div>}
             <div className="list-item"><span className="li-body"><span className="li-sub">Session</span><span className="li-title">{s.sessionId ? `${s.mode} · ${s.status}` : "None"}</span></span></div>
           </div>
@@ -86,7 +94,7 @@ function Settings() {
         <div className="stack">
           <h2 style={{ fontSize: "1.25rem" }}>Reset NOOR?</h2>
           <p className="sub">Your name and preferences will be removed from this phone and any session will end.</p>
-          <button className="btn btn-primary" style={{ background: "var(--err)" }} onClick={() => { s.leave(); reset(); router.replace("/welcome"); }}>Reset</button>
+          <button className="btn btn-primary" style={{ background: "var(--err)" }} onClick={() => { s.leave(); s.forgetWatch(); reset(); router.replace("/welcome"); }}>Reset</button>
           <button className="btn btn-secondary" onClick={() => setConfirm(false)}>Cancel</button>
         </div>
       </Sheet>
