@@ -151,6 +151,7 @@ interface Ctx extends SessionState {
   mic: MicStatus;
   level: number;
   start: (mode: Mode) => Promise<void>;
+  join: (pairingCode: string) => Promise<Mode>;
   end: () => Promise<void>;
   leave: () => void;
   startMic: () => Promise<void>;
@@ -293,6 +294,52 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     [connectEvents, playDemo],
   );
 
+  // Join a session another device (usually the watch) started, using the 6-digit code it shows.
+  const join = useCallback(
+    async (pairingCode: string): Promise<Mode> => {
+      const digits = pairingCode.replace(/\D/g, "");
+      if (digits.length !== 6) throw new Error("Enter the 6-digit code shown on your watch.");
+      if (NOOR_MODE === "fixture") {
+        await start("prayer");
+        return "prayer";
+      }
+      clearTimers();
+      wsRef.current?.close();
+      wsRef.current = null;
+      const pair = (device_id: string) =>
+        fetch(`${API_URL}/sessions/pair`, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ pairing_code: digits, device_id, device_type: "phone" }),
+        });
+      try {
+        let res = await pair(deviceId.current);
+        if (res.status === 409) {
+          // This phone already joined that session before; pair again as a fresh device.
+          deviceId.current = `phone_${Math.random().toString(36).slice(2, 8)}`;
+          try { localStorage.setItem("noor.device", deviceId.current); } catch {}
+          res = await pair(deviceId.current);
+        }
+        if (res.status === 404 || res.status === 422) throw new Error("That code is wrong or has expired.");
+        if (res.status === 429) throw new Error("Too many tries. Wait a minute and try again.");
+        if (!res.ok) throw new Error(`Could not join the session (${res.status}).`);
+        const j = await res.json();
+        const id: string = j.session_id;
+        const mode: Mode = j.mode;
+        tokenRef.current = j.token ?? null;
+        sessionRef.current = { id, mode };
+        dispatch({ t: "start", mode, sessionId: id, pairingCode: j.pairing_code ?? digits });
+        connectEvents(id);
+        return mode;
+      } catch (err) {
+        const m = err instanceof TypeError ? "Could not reach NOOR. Check your connection." : err instanceof Error ? err.message : "Could not join the session.";
+        dispatch({ t: "error", m });
+        throw new Error(m);
+      }
+    },
+    [connectEvents, start],
+  );
+
   const stopMic = useCallback(() => {
     const a = audioCtx.current;
     if (a) {
@@ -418,8 +465,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => () => clearTimers(), []);
 
   const value = useMemo<Ctx>(
-    () => ({ ...state, isDemo: NOOR_MODE === "fixture", mic, level, start, end, leave, startMic, stopMic, replayDemo }),
-    [state, mic, level, start, end, leave, startMic, stopMic, replayDemo],
+    () => ({ ...state, isDemo: NOOR_MODE === "fixture", mic, level, start, join, end, leave, startMic, stopMic, replayDemo }),
+    [state, mic, level, start, join, end, leave, startMic, stopMic, replayDemo],
   );
   return <SessionCtx.Provider value={value}>{children}</SessionCtx.Provider>;
 }

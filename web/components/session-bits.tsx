@@ -65,13 +65,77 @@ export function PairButton() {
         <div className="stack" style={{ textAlign: "center" }}>
           <span className="icon-tile" style={{ margin: "0 auto" }}><Icon name="watch" /></span>
           <h2 style={{ fontSize: "1.25rem" }}>Pair your Galaxy Watch</h2>
-          <p className="sub">Open NOOR on your watch and enter this code. It expires in 5 minutes.</p>
+          <p className="sub">Open NOOR on your watch and enter this code. It expires in 10 minutes.</p>
           <div className="card" style={{ padding: 18 }}>
             <span className="code" aria-label={`Pairing code ${s.pairingCode?.split("").join(" ")}`}>{s.pairingCode}</span>
           </div>
           <p className="muted">Microphone: {prefs.source === "watch" ? "your watch will listen" : "this phone listens, your watch vibrates"}</p>
           <button className="btn btn-primary" onClick={() => setOpen(false)}>Done</button>
         </div>
+      </Sheet>
+    </>
+  );
+}
+
+export function JoinWatchSession() {
+  const s = useSession();
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const digits = code.replace(/\D/g, "").slice(0, 6);
+  const submit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (digits.length !== 6) return setError("Enter all 6 digits.");
+    setBusy(true);
+    setError(null);
+    try {
+      const mode = await s.join(digits);
+      setOpen(false);
+      setCode("");
+      router.push(MODE_INFO[mode].href);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not join the session.");
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <>
+      <button className="option" onClick={() => { setError(null); setOpen(true); }} aria-label="Join a session started on your watch">
+        <span className="icon-tile"><Icon name="watch" /></span>
+        <span style={{ flex: 1 }}>
+          <span className="o-title">Join my watch</span>
+          <span className="o-sub">Started on your Galaxy Watch? Enter the code it shows.</span>
+        </span>
+        <Icon name="chevron" />
+      </button>
+      <Sheet open={open} onClose={() => setOpen(false)} label="Join your watch session">
+        <form className="stack" onSubmit={submit} style={{ textAlign: "center" }}>
+          <span className="icon-tile" style={{ margin: "0 auto" }}><Icon name="watch" /></span>
+          <h2 style={{ fontSize: "1.25rem" }}>Join your watch session</h2>
+          <p className="sub">Your watch shows a 6-digit code while it listens.</p>
+          <label className="field" style={{ textAlign: "left" }}>
+            <span className="label">Code</span>
+            <input
+              className={`input code ${error ? "invalid" : ""}`}
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              pattern="[0-9 ]*"
+              maxLength={7}
+              placeholder="123456"
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              aria-invalid={!!error}
+              aria-describedby={error ? "join-err" : undefined}
+              style={{ textAlign: "center", fontSize: "1.6rem" }}
+            />
+          </label>
+          {error && <p id="join-err" className="err-text" role="alert" style={{ justifyContent: "center", margin: 0 }}><Icon name="alert" size={16} /> {error}</p>}
+          <button className="btn btn-primary" type="submit" disabled={busy || digits.length !== 6}>{busy ? "Joining…" : "Join"}</button>
+          <button className="btn btn-secondary" type="button" onClick={() => setOpen(false)}>Cancel</button>
+        </form>
       </Sheet>
     </>
   );
