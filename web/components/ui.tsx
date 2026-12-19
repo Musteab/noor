@@ -177,15 +177,15 @@ export function StatusRow() {
   );
 }
 
-export function MicDock() {
+export function MicDock({ compact = false }: { compact?: boolean } = {}) {
   const s = useSession();
   const on = s.mic === "on";
   const busy = s.mic === "requesting";
   return (
-    <div className="mic-dock">
-      <Waveform level={s.level} on={on} />
+    <div className={`mic-dock${compact ? " compact" : ""}`}>
+      {!compact && <Waveform level={s.level} on={on} />}
       <button className={`mic-btn ${on ? "on" : ""}`} onClick={() => (on ? s.stopMic() : s.startMic())} disabled={busy} aria-pressed={on} aria-label={on ? "Stop listening" : "Start listening with this phone"}>
-        <Icon name={on ? "stop" : "mic"} size={32} />
+        <Icon name={on ? "stop" : "mic"} size={compact ? 22 : 32} />
       </button>
       <span style={{ fontWeight: 700 }}>{busy ? "Asking for microphone…" : on ? "Listening. Tap to stop" : "Tap to listen with this phone"}</span>
       {s.mic === "denied" && (

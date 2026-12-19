@@ -141,6 +141,9 @@ button.list-item:hover, a.list-item:hover { background: var(--bg); }
 /* Mic */
 .mic-dock { display: grid; justify-items: center; gap: 10px; margin: 18px 0 4px; }
 .mic-btn { width: 84px; height: 84px; border-radius: 50%; border: 0; background: var(--blue); color: var(--white); display: grid; place-items: center; cursor: pointer; box-shadow: 0 0 0 8px var(--blue-50), 0 6px 18px rgba(2,116,169,0.3); transition: transform 0.12s, background 0.15s; }
+.mic-dock.compact { grid-template-columns: 44px 1fr; justify-items: start; align-items: center; gap: 12px; margin: 12px 0 8px; border: 1px solid var(--line); border-radius: 16px; padding: 10px 12px; background: var(--white); }
+.mic-dock.compact .mic-btn { width: 44px; height: 44px; box-shadow: none; }
+.mic-dock.compact .banner { grid-column: 1 / -1; width: 100%; }
 .mic-btn:hover { background: var(--blue-700); }
 .mic-btn.on { background: var(--ink); box-shadow: 0 0 0 8px #e7ebee, 0 6px 18px rgba(24,29,35,0.25); }
 .wave { display: flex; align-items: center; gap: 3px; height: 28px; }
