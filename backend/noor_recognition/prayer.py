@@ -195,7 +195,7 @@ class PrayerCueDetector:
             ordinals[cue] = ordinal
             if ordinal <= state.emitted.get(cue, 0):
                 continue  # already handled for this utterance
-            if seg.is_partial and not self._partial_ready(seg, state, cue, ordinal):
+            if seg.is_partial and segment.get("stable") is not True and not self._partial_ready(seg, state, cue, ordinal):
                 break  # later occurrences wait until earlier ones are stable
             state.emitted[cue] = ordinal
             est_ms = seg.start_ms + int((seg.end_ms - seg.start_ms) * start / len(tokens))

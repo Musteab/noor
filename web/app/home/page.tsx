@@ -23,7 +23,7 @@ function Home() {
       <TopBar right={<><DemoBadge /><Link href="/settings" className="icon-tile" aria-label="Profile and settings" style={{ width: 40, height: 40, borderRadius: 99, textDecoration: "none", fontWeight: 800 }}>{prefs.name ? prefs.name[0].toUpperCase() : <Icon name="gear" size={18} />}</Link></>} />
       <main className="page">
         <p className="muted" style={{ margin: "6px 0 0" }}>{greeting()}{prefs.name ? `, ${prefs.name.split(" ")[0]}` : ""}</p>
-        <h1>What are you joining?</h1>
+        <h1>Follow your worship</h1>
 
         {live && (
           <Link href={MODE_INFO[s.mode as Mode].href} className="card row" style={{ marginTop: 16, textDecoration: "none", color: "inherit", borderColor: "var(--blue)", background: "var(--blue-50)" }}>
@@ -37,20 +37,22 @@ function Home() {
           </Link>
         )}
 
-        <div className="stack" style={{ marginTop: 20 }}>
-          {(Object.keys(MODE_INFO) as Mode[]).map((m) => {
+        <div className="stack" style={{ marginTop: 24 }}>
+          {(["taraweeh", "khutbah"] as Mode[]).map((m) => {
             const i = MODE_INFO[m];
             return (
-              <button key={m} className="option" onClick={() => go(m)} disabled={busy !== null} aria-label={`Start ${i.title}`}>
-                <span className="icon-tile"><Icon name={i.icon} /></span>
-                <span style={{ flex: 1 }}>
-                  <span className="o-title">{i.title}</span>
-                  <span className="o-sub">{i.blurb}</span>
-                </span>
-                {busy === m ? <span className="muted">Starting…</span> : <Icon name="chevron" />}
+              <button key={m} className="mode-pebble" onClick={() => go(m)} disabled={busy !== null} aria-label={`Start ${i.title}`}>
+                <span className="mode-pebble-icon"><Icon name={i.icon} size={26} /></span>
+                <span className="eyebrow">{m === "taraweeh" ? "Taraweeh" : "Friday sermon"}</span>
+                <span className="pebble-heading">{m === "taraweeh" ? "Quran reading" : "Khutbah live"}</span>
+                <span className="pebble-detail">{i.blurb}</span>
+                <span className="pebble-action">{busy === m ? "Starting…" : m === "taraweeh" ? "Follow recitation" : "Open live captions"}<Icon name="chevron" size={18} /></span>
               </button>
             );
           })}
+          <button className="option" onClick={() => go("prayer")} disabled={busy !== null}>
+            <span className="icon-tile"><Icon name="vibrate" /></span><span style={{ flex: 1 }}><span className="o-title">Prayer cues</span><span className="o-sub">Feel the imam’s next audible cue.</span></span><Icon name="chevron" />
+          </button>
           {!live && <JoinWatchSession />}
         </div>
 

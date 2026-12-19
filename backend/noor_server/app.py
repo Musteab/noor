@@ -569,7 +569,7 @@ async def audio(ws: WebSocket, session_id: str):
                             task.cancel()
                     await asyncio.gather(incoming, stopping, return_exceptions=True)
 
-        async for segment in transcribe(frames(), session.language, source.epoch):
+        async for segment in transcribe(frames(), session.language, source.epoch, fast_cues=session.mode == "prayer"):
             await process_segment(session, segment, source.epoch)
     except WebSocketDisconnect:
         disconnected = True

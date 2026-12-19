@@ -98,6 +98,7 @@ function reduce(state: SessionState, a: Action): SessionState {
       return { ...initial, seen: new Set() };
     case "event": {
       const e = a.e;
+      if (!e || typeof e.id !== "string" || typeof e.sequence !== "number" || !e.payload || typeof e.payload !== "object") return state;
       if (state.sessionId && e.session_id !== state.sessionId) return state;
       if (state.seen.has(e.id)) return state;
       const seen = new Set(state.seen);
@@ -109,10 +110,12 @@ function reduce(state: SessionState, a: Action): SessionState {
         case "audio.state":
           return { ...s, audio: { device_id: e.payload.device_id, status: e.payload.status } };
         case "prayer.cue": {
+          if (!Object.prototype.hasOwnProperty.call(CUES, e.payload.cue)) return s;
           const c = { ...e.payload, id: e.id, received: Date.now() };
           return { ...s, cue: c, cueLog: [c, ...s.cueLog].slice(0, 30) };
         }
         case "quran.match":
+          if (typeof e.payload.arabic !== "string" || !e.payload.arabic.trim() || !Number.isInteger(e.payload.surah) || !Number.isInteger(e.payload.ayah)) return s;
           return { ...s, verse: e.payload };
         case "quran.translation": {
           const p = e.payload;
@@ -176,6 +179,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const tokenRef = useRef<string | null>(null);
   const audioWs = useRef<WebSocket | null>(null);
   const audioCtx = useRef<{ ctx: AudioContext; stream: MediaStream; node: AudioWorkletNode } | null>(null);
+  const sourceEpochAtStart = useRef(0);
   const sessionRef = useRef<{ id: string; mode: Mode } | null>(null);
   const deviceId = useRef<string>("");
   const prefsRef = useRef(prefs);
@@ -259,8 +263,31 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
+  const stopMic = useCallback(() => {
+    const a = audioCtx.current;
+    if (a) {
+      a.node.port.onmessage = null;
+      a.node.disconnect();
+      a.stream.getTracks().forEach((t) => t.stop());
+      a.ctx.close().catch(() => {});
+      audioCtx.current = null;
+    }
+    if (audioWs.current) {
+      try {
+        audioWs.current.send(JSON.stringify({ type: "audio.stop", device_id: deviceId.current }));
+      } catch {}
+      audioWs.current.close();
+      audioWs.current = null;
+    }
+    setLevel(0);
+    setMic((m) => (m === "on" || m === "requesting" ? "off" : m));
+    if (NOOR_MODE === "fixture" && sessionRef.current) emit("audio.state", { device_id: deviceId.current, source_epoch: 1, status: "stopped" });
+  }, [emit]);
+
+
   const start = useCallback(
     async (mode: Mode) => {
+      stopMic();
       clearTimers();
       wsRef.current?.close();
       wsRef.current = null;
@@ -291,7 +318,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         throw err;
       }
     },
-    [connectEvents, playDemo],
+    [connectEvents, playDemo, stopMic],
   );
 
   // Join a session another device (usually the watch) started, using the 6-digit code it shows.
@@ -303,6 +330,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         await start("prayer");
         return "prayer";
       }
+      stopMic();
       clearTimers();
       wsRef.current?.close();
       wsRef.current = null;
@@ -337,29 +365,9 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
         throw new Error(m);
       }
     },
-    [connectEvents, start],
+    [connectEvents, start, stopMic],
   );
 
-  const stopMic = useCallback(() => {
-    const a = audioCtx.current;
-    if (a) {
-      a.node.port.onmessage = null;
-      a.node.disconnect();
-      a.stream.getTracks().forEach((t) => t.stop());
-      a.ctx.close().catch(() => {});
-      audioCtx.current = null;
-    }
-    if (audioWs.current) {
-      try {
-        audioWs.current.send(JSON.stringify({ type: "audio.stop", device_id: deviceId.current }));
-      } catch {}
-      audioWs.current.close();
-      audioWs.current = null;
-    }
-    setLevel(0);
-    setMic((m) => (m === "on" || m === "requesting" ? "off" : m));
-    if (NOOR_MODE === "fixture" && sessionRef.current) emit("audio.state", { device_id: deviceId.current, source_epoch: 1, status: "stopped" });
-  }, [emit]);
 
   const startMic = useCallback(async () => {
     if (typeof window === "undefined") return;
@@ -367,6 +375,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       setMic("unsupported");
       return;
     }
+    sourceEpochAtStart.current = state.sourceEpoch;
+    stopMic();
     setMic("requesting");
     let stream: MediaStream;
     try {
@@ -382,6 +392,11 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       const src = ctx.createMediaStreamSource(stream);
       const node = new AudioWorkletNode(ctx, "pcm-worklet");
       src.connect(node);
+      const silent = ctx.createGain();
+      silent.gain.value = 0;
+      node.connect(silent);
+      silent.connect(ctx.destination);
+      await ctx.resume();
       audioCtx.current = { ctx, stream, node };
       let shown = 0;
       node.port.onmessage = (m) => {
@@ -392,7 +407,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
           setLevel(lv);
         }
         const ws = audioWs.current;
-        if (ws && ws.readyState === WebSocket.OPEN) ws.send(pcm);
+        if (ws && ws.readyState === WebSocket.OPEN && ws.bufferedAmount < 32000) ws.send(pcm);
       };
       stream.getAudioTracks()[0]?.addEventListener("ended", () => stopMic());
       setMic("on");
@@ -422,7 +437,11 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
       stream.getTracks().forEach((t) => t.stop());
       setMic("error");
     }
-  }, [emit, stopMic]);
+  }, [emit, stopMic, state.sourceEpoch]);
+
+  useEffect(() => {
+    if (audioCtx.current && state.activeSource && state.activeSource !== deviceId.current && state.sourceEpoch > sourceEpochAtStart.current) stopMic();
+  }, [state.activeSource, state.sourceEpoch, stopMic]);
 
   const end = useCallback(async () => {
     const s = sessionRef.current;

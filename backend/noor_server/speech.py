@@ -28,7 +28,7 @@ def credentials():
 
 
 async def transcribe(
-    frames: AsyncIterator[bytes], language: str, source_epoch: int
+    frames: AsyncIterator[bytes], language: str, source_epoch: int, *, fast_cues: bool = False
 ) -> AsyncIterator[dict]:
     # Boto3 resolves local SSO and the ECS task role through the same chain.
     # Pass short-lived credentials only in memory to the streaming SDK.
@@ -50,6 +50,8 @@ async def transcribe(
             language_code=language,
             media_sample_rate_hertz=16000,
             media_encoding=MediaEncoding.PCM,
+            enable_partial_results_stabilization=True,
+            partial_results_stability="high" if fast_cues else "medium",
         )
 
         async def send_audio():
@@ -80,6 +82,8 @@ async def transcribe(
                             item.confidence for item in alternative.items or []
                             if item.confidence is not None
                         ]
+                        stable_words = [item for item in alternative.items or [] if item.type == "pronunciation"]
+                        stable = bool(stable_words) and all(item.stable for item in stable_words)
                         start = max(0, round((result.start_time or 0) * 1000))
                         end = max(start, round((result.end_time or 0) * 1000))
                         yield {
@@ -90,6 +94,7 @@ async def transcribe(
                             "end_ms": end,
                             "is_partial": bool(result.is_partial),
                             "confidence": sum(scores) / len(scores) if scores else None,
+                            "stable": stable,
                         }
                 await sender
             finally:

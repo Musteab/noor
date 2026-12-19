@@ -69,6 +69,13 @@ class PrayerCueTests(unittest.TestCase):
         self.assertEqual(cues(self.d.process(seg("f", "الله أكبر"), "prayer")), ["takbir"])
         self.assertEqual(cues(self.d.process(seg("p", "سمع الله لمن حمده", partial=True, start=4000, end=5000, confidence=0.95), "prayer")), ["sami_allahu_liman_hamidah"])
 
+    def test_provider_stable_partial_emits_without_inventing_confidence(self):
+        stable = dict(seg("s", "الله أكبر", partial=True), stable=True)
+        events = self.d.process(stable, "prayer")
+        self.assertEqual(cues(events), ["takbir"])
+        self.assertIsNone(events[0]["payload"]["confidence"])
+        self.assertEqual(self.d.process(seg("s", "الله أكبر"), "prayer"), [])
+
     def test_later_distinct_occurrences(self):
         a = self.d.process(seg("u1", "الله أكبر", start=0, end=800), "prayer")
         b = self.d.process(seg("u2", "الله أكبر", start=9000, end=9800), "prayer")
