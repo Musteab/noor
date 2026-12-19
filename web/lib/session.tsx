@@ -55,6 +55,7 @@ export interface SessionState {
   verse: QuranMatchPayload | null;
   translations: Record<string, QuranTranslationPayload>;
   quranStatus: QuranStatusPayload | null;
+  surahHint: number | null;
   captions: Caption[];
   summary: KhutbahSummaryPayload | null;
   summaryStatus: "generating" | "ready" | "failed" | null;
@@ -77,6 +78,7 @@ const initial: SessionState = {
   verse: null,
   translations: {},
   quranStatus: null,
+  surahHint: null,
   captions: [],
   summary: null,
   summaryStatus: null,
@@ -113,8 +115,15 @@ function reduce(state: SessionState, a: Action): SessionState {
       seen.add(e.id);
       const s: SessionState = { ...state, seen, lastSequence: Math.max(state.lastSequence, e.sequence) };
       switch (e.type) {
-        case "session.state":
-          return { ...s, status: e.payload.status, activeSource: e.payload.active_source, sourceEpoch: e.payload.source_epoch };
+        case "session.state": {
+          const p = e.payload;
+          const restarted = s.mode === "taraweeh" && s.audio && p.source_epoch !== s.sourceEpoch;
+          return {
+            ...s, status: p.status, activeSource: p.active_source, sourceEpoch: p.source_epoch,
+            surahHint: p.surah_hint ?? null,
+            ...(restarted ? { captions: [], quranStatus: null } : {}),
+          };
+        }
         case "audio.state":
           return { ...s, audio: { device_id: e.payload.device_id, status: e.payload.status } };
         case "prayer.cue": {
@@ -165,6 +174,7 @@ interface Ctx extends SessionState {
   level: number;
   start: (mode: Mode) => Promise<void>;
   join: (pairingCode: string) => Promise<Mode>;
+  preferSurah: (surah: number | null) => Promise<void>;
   end: () => Promise<void>;
   leave: () => void;
   startMic: () => Promise<void>;
@@ -420,6 +430,17 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   );
 
 
+  const preferSurah = useCallback(async (surah: number | null) => {
+    const session = sessionRef.current;
+    if (session?.mode !== "taraweeh" || !tokenRef.current) throw new Error("No active reader");
+    const response = await fetch(`${API_URL}/sessions/${session.id}/surah`, {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${tokenRef.current}` },
+      body: JSON.stringify({ surah }),
+    });
+    if (!response.ok) throw new Error("Could not update surah");
+  }, []);
+
   const startMic = useCallback(async () => {
     if (typeof window === "undefined") return;
     if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia || typeof AudioWorkletNode === "undefined") {
@@ -536,8 +557,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => () => clearTimers(), []);
 
   const value = useMemo<Ctx>(
-    () => ({ ...state, isDemo: NOOR_MODE === "fixture", watchSaved, forgetWatch, mic, level, start, join, end, leave, startMic, stopMic, replayDemo }),
-    [state, watchSaved, forgetWatch, mic, level, start, join, end, leave, startMic, stopMic, replayDemo],
+    () => ({ ...state, isDemo: NOOR_MODE === "fixture", watchSaved, forgetWatch, mic, level, start, join, preferSurah, end, leave, startMic, stopMic, replayDemo }),
+    [state, watchSaved, forgetWatch, mic, level, start, join, preferSurah, end, leave, startMic, stopMic, replayDemo],
   );
   return <SessionCtx.Provider value={value}>{children}</SessionCtx.Provider>;
 }

@@ -101,6 +101,43 @@ class MatcherTests(unittest.TestCase):
             ev = QuranMatcher(INDEX).process(seg(0, text))
             self.assertEqual(ev, [{"type": "quran.status", "payload": {"status": "uncertain"}}], text)
 
+    def test_fatiha_partials_resolve_previous_ayah_and_hold_across_boundaries(self):
+        m = QuranMatcher(INDEX)
+        words = "الحمد لله رب العالمين الرحمن الرحيم مالك يوم الدين إياك نعبد".split()
+        events = []
+        for count in range(1, len(words) + 1):
+            update = m.process(seg(0, " ".join(words[:count]), partial=True))
+            events += update
+            if count == 5:
+                self.assertEqual(refs(update), [(1, 2, 4)])
+            if count in (7, 10):
+                self.assertEqual(refs(update), [])
+        self.assertEqual([p["status"] for p in of_type(events, "quran.status")],
+                         ["searching", "uncertain", "tracking"])
+        self.assertEqual(refs(events)[-1], (1, 5, 2))
+
+    def test_surah_hint_resolves_recent_speech_without_repeating_it(self):
+        m = QuranMatcher(INDEX)
+        self.assertEqual(m.prefer_surah(1), [])
+        m.prefer_surah(None)
+        self.assertFalse(refs(m.process(seg(0, "الحمد لله رب العالمين"))))
+        self.assertFalse(refs(m.prefer_surah(112)))
+        events = m.prefer_surah(1)
+        self.assertEqual(refs(events), [(1, 2, 4)])
+        self.assertEqual(of_type(events, "quran.translation")[0]["text"], INDEX.translation.verses[(1, 2)])
+        self.assertEqual(m.prefer_surah(1), [])
+        self.assertEqual(refs(m.process(seg(1, "قل هو الله أحد")))[-1][:2], (112, 1))
+
+    def test_hint_does_not_guess_between_repeated_verses_in_same_surah(self):
+        m = QuranMatcher(INDEX, surah_hint=55)
+        self.assertFalse(refs(m.process(seg(0, "فبأي آلاء ربكما تكذبان"))))
+        self.assertEqual(m.status, "uncertain")
+
+    def test_short_exact_ayah_and_incomplete_phrases(self):
+        for text, expected in [("إنا أعطيناك الكوثر", [(108, 1, 7)]), ("مالك يوم الدين", [(1, 4, 3)]),
+                               ("قل أعوذ برب", []), ("قل هو الله", []), ("من شر ما", [])]:
+            self.assertEqual(refs(QuranMatcher(INDEX).process(seg(0, text))), expected, text)
+
     def test_non_quran_speech_keeps_last_confirmed(self):
         m = QuranMatcher(INDEX)
         self.assertEqual(of_type(m.process(seg(0, "ذهبت الى السوق")), "quran.status"), [{"status": "searching"}])

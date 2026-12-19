@@ -19,6 +19,7 @@ export interface SessionStatePayload {
   active_source: string | null;
   source_epoch: number;
   target_language: string;
+  surah_hint?: number | null;
 }
 export interface AudioStatePayload {
   device_id: string;
