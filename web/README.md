@@ -40,7 +40,7 @@ Haptics fire through `navigator.vibrate` only for fresh, unexpired `prayer.cue` 
 
 ## Brand
 
-`components/logo.tsx` is the NOOR wordmark traced to vector from the brand logo. The blue O is a separate group: it hops once when a page loads, loops on the welcome and setup screens, and stays still when reduced motion is on. The layout follows the Atoms iOS app on Mobbin (splash wordmark, thin step bar, soft blob cards, pill buttons and a floating pill tab bar) in NOOR's white and light blue.
+`components/logo.tsx` draws the NOOR wordmark with rounded SVG strokes. The blue O hops once when a page loads, loops on the welcome and setup screens, and stays still when reduced motion is on. The layout follows the Atoms iOS app on Mobbin (splash wordmark, thin step bar, soft blob cards, pill buttons and a floating pill tab bar) in NOOR's white and light blue.
 
 ## Accessibility
 
